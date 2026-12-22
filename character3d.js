@@ -1,6 +1,6 @@
 /* ==========================================================================
    A GARDEN MADE OF YOU — 3D CHARACTER SYSTEM (character3d.js) v3
-   Three.js r128 · GLB + Draco Ready · Original PBR Texture Protection
+   Three.js r128 · GLB Ready (Uncompressed PBR) · Original PBR Texture Protection
    Auto Grounding · Night Portrait Fill · Clip Auto-Detect + Fallback Motion
    Procedural Avatar Kept Automatically as Safe Fallback
    ========================================================================== */
@@ -665,7 +665,7 @@
   function updateGlbFallbackMotion(dt, windTime) {
     if (!glbWrap) return;
 
-    var hasLocoClip = !!(mixer && (actions.walk || actions.run));
+    var hasLocoClip = !!(mixer && (actions.walk || actions.run || actions.idle));
     var hasPickClip = !!(mixer && actions.pick);
     var hasJoyClip = !!(mixer && actions.joy);
 
@@ -812,7 +812,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     GLB Character Loader (assets/fatema.glb + Draco + PBR Texture Safety)
+     GLB Character Loader (assets/fatema.glb + PBR Texture Safety)
      ------------------------------------------------------------------------ */
   function playGlbAction(name, loopFlag) {
     if (!actions[name] || activeActionName === name) return;
@@ -943,29 +943,10 @@
 
     return new Promise(function (resolve) {
       var loader = new THREE.GLTFLoader();
-      var draco = null;
-      if (THREE.DRACOLoader) {
-        try {
-          draco = new THREE.DRACOLoader();
-          draco.setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.6/");
-          loader.setDRACOLoader(draco);
-        } catch (err) {
-          console.warn("[Character3D] DRACOLoader setup skipped:", err);
-          draco = null;
-        }
-      }
-
-      function cleanupDraco() {
-        if (draco && typeof draco.dispose === "function") {
-          try { draco.dispose(); } catch (_) {}
-        }
-        draco = null;
-      }
 
       loader.load(
         url,
         function (gltf) {
-          cleanupDraco();
           if (reqSeq !== glbLoadSeq) {
             disposeObjectTree(gltf && gltf.scene);
             resolve(false);
@@ -1036,7 +1017,6 @@
           }
         },
         function (err) {
-          cleanupDraco();
           if (reqSeq !== glbLoadSeq) {
             resolve(false);
             return;

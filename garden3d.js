@@ -956,7 +956,7 @@
       cam.introVelPitch = 0;
     });
 
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", handleResize, { passive: true });
   }
 
   function handleWorldTap(clientX, clientY) {
@@ -1907,6 +1907,7 @@
   function loop(now) {
     if (!sceneActive || contextLost || !initialized) return;
     rafId = requestAnimationFrame(loop);
+    if (document.hidden) return;
 
     var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
     lastTime = now;
