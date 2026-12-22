@@ -1,0 +1,1108 @@
+/* ==========================================================================
+   A GARDEN MADE OF YOU — 3D INTERACTIONS (interactions3d.js) v2.2
+   Three.js r128 · Single Source of Truth (window.GardenCatalog)
+   21 Collectible Flowers · 8 Bilingual Notes · Wish Pond · Butterfly Scatter
+   Gazebo Letter -> Scene 04 · Bouquet Drawer · LocalStorage Sync
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "garden_made_of_you_progress_v1";
+
+  /* ------------------------------------------------------------------------
+     21 Collectible Hero Flowers — Single Source of Truth (All 6 Garden Zones)
+     ------------------------------------------------------------------------ */
+  var FLOWER_ITEMS = [
+    // Tulip (4)
+    { id: "tulip-1", species: "tulip", label: "Blush Tulip", labelBn: "গোলাপি টিউলিপ", color: 0xf6b0c8, x: -11.2, z: 17.5, h: 0.72 },
+    { id: "tulip-2", species: "tulip", label: "Cream Tulip", labelBn: "ক্রিম টিউলিপ", color: 0xfce0d4, x: -14.6, z: 19.2, h: 0.76 },
+    { id: "tulip-3", species: "tulip", label: "Lilac Tulip", labelBn: "ল্যাভেন্ডার টিউলিপ", color: 0xdcaee8, x: -18.8, z: 17.8, h: 0.74 },
+    { id: "tulip-4", species: "tulip", label: "Rose Tulip", labelBn: "রোজ টিউলিপ", color: 0xf083a8, x: -16.4, z: 22.8, h: 0.78 },
+
+    // Rose (4)
+    { id: "rose-1", species: "rose", label: "Velvet Rose", labelBn: "লাল গোলাপ", color: 0xc44b6c, x: 11.2, z: 17.5, h: 0.78 },
+    { id: "rose-2", species: "rose", label: "Blush Rose", labelBn: "গোলাপি গোলাপ", color: 0xe88ca2, x: 14.8, z: 19.4, h: 0.74 },
+    { id: "rose-3", species: "rose", label: "Ivory Rose", labelBn: "সাদা গোলাপ", color: 0xf8e6dd, x: 19.0, z: 17.8, h: 0.8 },
+    { id: "rose-4", species: "rose", label: "Ruby Rose", labelBn: "রুবি গোলাপ", color: 0x9e324f, x: 16.6, z: 22.8, h: 0.76 },
+
+    // Sunflower (3)
+    { id: "sun-1", species: "sunflower", label: "Golden Sunflower", labelBn: "সোনালি সূর্যমুখী", color: 0xf2be3e, x: -18.5, z: 4.4, h: 1.38 },
+    { id: "sun-2", species: "sunflower", label: "Amber Sunflower", labelBn: "সূর্যমুখী", color: 0xe59d28, x: -21.8, z: 0.8, h: 1.48 },
+    { id: "sun-3", species: "sunflower", label: "Honey Sunflower", labelBn: "উজ্জ্বল সূর্যমুখী", color: 0xf8d465, x: -19.2, z: -3.2, h: 1.42 },
+
+    // Lily (3)
+    { id: "lily-1", species: "lily", label: "Pearl Lily", labelBn: "সাদা লিলি", color: 0xfff6ee, x: 18.5, z: 4.4, h: 0.92 },
+    { id: "lily-2", species: "lily", label: "Blush Lily", labelBn: "গোলাপি লিলি", color: 0xfce0e8, x: 21.8, z: 0.8, h: 0.96 },
+    { id: "lily-3", species: "lily", label: "Champagne Lily", labelBn: "লিলি", color: 0xf6e6c8, x: 19.2, z: -3.2, h: 0.9 },
+
+    // Lavender (3)
+    { id: "lav-1", species: "lavender", label: "Soft Lavender", labelBn: "ল্যাভেন্ডার", color: 0xa990d6, x: -13.2, z: -16.8, h: 0.78 },
+    { id: "lav-2", species: "lavender", label: "Misty Lavender", labelBn: "বেগুনি ল্যাভেন্ডার", color: 0x8d74c4, x: -17.8, z: -19.5, h: 0.82 },
+    { id: "lav-3", species: "lavender", label: "Pale Lilac", labelBn: "হালকা ল্যাভেন্ডার", color: 0xc3b0e4, x: -21.4, z: -22.6, h: 0.76 },
+
+    // Daisy & Marigold (4)
+    { id: "dm-1", species: "daisy", label: "White Daisy", labelBn: "সাদা ডেইজি", color: 0xfffaf2, x: 13.2, z: -16.8, h: 0.7 },
+    { id: "dm-2", species: "marigold", label: "Golden Marigold", labelBn: "সোনালি গাঁদা", color: 0xf4ae32, x: 17.6, z: -19.2, h: 0.76 },
+    { id: "dm-3", species: "daisy", label: "Butter Daisy", labelBn: "হলুদ ডেইজি", color: 0xf7cf6e, x: 21.0, z: -22.6, h: 0.72 },
+    { id: "dm-4", species: "marigold", label: "Saffron Marigold", labelBn: "গাঁদা ফুল", color: 0xe98224, x: 16.0, z: -22.9, h: 0.78 }
+  ];
+
+  // Derived ID lookup map (zero manual duplication)
+  var FLOWER_CATALOG = {};
+  for (var ci = 0; ci < FLOWER_ITEMS.length; ci++) {
+    FLOWER_CATALOG[FLOWER_ITEMS[ci].id] = FLOWER_ITEMS[ci];
+  }
+
+  /* ------------------------------------------------------------------------
+     8 Hidden Bilingual Romantic Notes (EN + বাংলা)
+     ------------------------------------------------------------------------ */
+  var NOTE_ITEMS = [
+    {
+      id: "note-arch",
+      title: "At the Archway",
+      titleBn: "প্রবেশদ্বারে",
+      x: -2.1, z: 30.2,
+      en: "Every quiet path inside this garden was placed here so you would never have to hurry past a single soft moment.",
+      bn: "এই বাগানের প্রতিটি শান্ত পথ তোমার জন্য তৈরি, যেন কোনো সুন্দর মুহূর্তই তোমার কাছ থেকে তাড়াহুড়োয় হারিয়ে না যায়।"
+    },
+    {
+      id: "note-pond",
+      title: "By the Lotus Pond",
+      titleBn: "পদ্ম পুকুরের ধারে",
+      x: -6.5, z: 9.6,
+      en: "Even when everything around feels noisy, sitting beside calm water with you in mind makes the whole evening slow down.",
+      bn: "চারপাশটা যতই কোলাহলপূর্ণ হোক, তোমার কথা ভাবতে ভাবতে এই শান্ত জলের পাশে বসলে পুরো সন্ধ্যাটা ধীর হয়ে আসে।"
+    },
+    {
+      id: "note-tulip",
+      title: "Beside the Tulips",
+      titleBn: "টিউলিপের পাশে",
+      x: -15.5, z: 14.6,
+      en: "Some smiles arrive gently, without announcing themselves, and somehow turn an ordinary day into something worth keeping.",
+      bn: "কিছু হাসি কোনো শব্দ না করেই খুব নরমভাবে আসে, আর সাধারণ একটা দিনকে মনে রাখার মতো করে তোলে।"
+    },
+    {
+      id: "note-rose",
+      title: "Along the Roses",
+      titleBn: "গোলাপের পথে",
+      x: 15.5, z: 14.6,
+      en: "Not every feeling needs loud words. Sometimes a quiet rose under soft light says everything honestly enough.",
+      bn: "সব অনুভূতির জন্য বড় শব্দের দরকার হয় না। কখনো নরম আলোর নিচে একটা শান্ত গোলাপই সব সত্যি বলে দেয়।"
+    },
+    {
+      id: "note-sunflower",
+      title: "Facing the Sun",
+      titleBn: "সূর্যমুখীর দেশে",
+      x: -15.2, z: 1.0,
+      en: "You carry the kind of warmth that makes tired days feel lighter — steady, bright, and genuinely rare.",
+      bn: "তোমার মধ্যে এমন এক উষ্ণতা আছে, যা ক্লান্ত দিনগুলোকেও হালকা করে দেয় — স্থির, উজ্জ্বল আর সত্যিই বিরল।"
+    },
+    {
+      id: "note-lily",
+      title: "Near the Lilies",
+      titleBn: "লিলির ছায়ায়",
+      x: 15.2, z: 1.0,
+      en: "Grace is never about trying hard to be seen. It is simply the peace people feel whenever you stay true to yourself.",
+      bn: "সৌন্দর্য কখনো নিজেকে জোর করে দেখানোর মধ্যে থাকে না; তুমি যেমন, তেমন থাকলেই যে প্রশান্তি ছড়ায় — সেটাই আসল।"
+    },
+    {
+      id: "note-lavender",
+      title: "In the Lavender",
+      titleBn: "ল্যাভেন্ডারের বনে",
+      x: -17.5, z: -13.6,
+      en: "If a day ever weighs heavily on you, come back here in your thoughts. Let the breeze and the quiet stay gentle on your heart.",
+      bn: "কোনো দিন যদি মন ভারী হয়ে যায়, মনে মনে এই বাগানে ফিরে এসো। বাতাস আর নীরবতাটুকু তোমার মন হালকা করে দেবে।"
+    },
+    {
+      id: "note-gazebo-view",
+      title: "Before the Gazebo",
+      titleBn: "গ্যাজেবোর আগে",
+      x: 6.5, z: -9.6,
+      en: "One last letter waits inside the gazebo beneath the warm lights. Walk up the steps whenever you are ready.",
+      bn: "উষ্ণ আলোর নিচে গ্যাজেবোর ভেতরে শেষ চিঠিটি অপেক্ষা করছে। মন চাইলে সিঁড়ি বেয়ে উঠে এসো।"
+    }
+  ];
+
+  var TOTAL_FLOWERS = FLOWER_ITEMS.length;
+  var TOTAL_NOTES = NOTE_ITEMS.length;
+  var SAMPLE_PREVIEW_IDS = ["rose-1", "tulip-1", "sun-1", "lily-1", "lav-1", "dm-1", "dm-2"];
+
+  // Exposed immediately so bouquet3d.js always reads this single catalog
+  window.GardenCatalog = {
+    storageKey: STORAGE_KEY,
+    flowers: FLOWER_ITEMS,
+    flowerCatalog: FLOWER_CATALOG,
+    notes: NOTE_ITEMS,
+    totalFlowers: TOTAL_FLOWERS,
+    totalNotes: TOTAL_NOTES,
+    samplePreviewIds: SAMPLE_PREVIEW_IDS,
+    getFlower: function (id) { return FLOWER_CATALOG[id] || null; }
+  };
+
+  var THREE = window.THREE;
+  if (!THREE) return;
+
+  var WISH_LINES = [
+    "একটা নীরব ইচ্ছে জলে ভাসিয়ে দিলে ✨ · A quiet wish drifts on the pond",
+    "তোমার প্রতিটি সকাল শান্ত ও সুন্দর হোক · May your mornings stay gentle",
+    "জলের ঢেউয়ের মতো সব ক্লান্তি ভেসে যাক · Let every worry drift away",
+    "এই আলো, এই বাতাস — সবই শুধু তোমার জন্য · Kept softly here for you",
+    "ছোট ছোট হাসিতে ভরে থাক প্রতিটি দিন · Soft smiles for every season",
+    "ইচ্ছেটা পদ্মের পাতায় নিরাপদে থাক · Held safely beneath the lotus"
+  ];
+
+  /* ------------------------------------------------------------------------
+     Runtime State
+     ------------------------------------------------------------------------ */
+  var g3d = null;
+  var scene = null;
+  var built = false;
+  var flowerEntries = [];
+  var noteEntries = [];
+  var flyingPickups = [];
+  var progress = loadProgress();
+  syncSharedProgress();
+  var activeTarget = null; // { type, item, entry, dist }
+  var wishIndex = 0;
+  var scatterCooldown = 0;
+  var hadEnteredGarden = false;
+  var finalePending = false;
+  var audioCtx = null;
+
+  // DOM refs
+  var noteModalEl, noteTitleEl, noteTitleBnEl, noteEnEl, noteBnEl, noteCounterEl;
+  var bouquetDrawerEl, bouquetBodyEl;
+  var returnBtnEl;
+
+  function loadProgress() {
+    var empty = { flowers: [], notes: [], wishes: 0 };
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return empty;
+      var parsed = JSON.parse(raw);
+      return {
+        flowers: Array.isArray(parsed.flowers) ? parsed.flowers : [],
+        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+        wishes: typeof parsed.wishes === "number" ? parsed.wishes : 0
+      };
+    } catch (_) {
+      return empty;
+    }
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    } catch (_) {}
+    syncSharedProgress();
+  }
+
+  function getCollectedColors() {
+    var cols = [];
+    progress.flowers.forEach(function (id) {
+      var item = FLOWER_CATALOG[id];
+      if (item) cols.push(item.color);
+    });
+    return cols;
+  }
+
+  function syncSharedProgress() {
+    var pickedList = progress.flowers.map(function (id) {
+      return FLOWER_CATALOG[id];
+    }).filter(Boolean);
+    window.GardenProgress = {
+      flowers: progress.flowers.slice(),
+      flowerDetails: pickedList,
+      notes: progress.notes.slice(),
+      wishes: progress.wishes,
+      totalFlowers: TOTAL_FLOWERS,
+      totalNotes: TOTAL_NOTES
+    };
+  }
+
+  function isTouchLike() {
+    return window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  }
+
+  function isAnyOverlayOpen() {
+    if (noteModalEl && noteModalEl.classList.contains("is-open")) return true;
+    if (bouquetDrawerEl && bouquetDrawerEl.classList.contains("is-open")) return true;
+    if (window.Bouquet3D && typeof window.Bouquet3D.isOpen === "function" && window.Bouquet3D.isOpen()) return true;
+    return false;
+  }
+
+  function sampleGroundY(x, z) {
+    if (g3d && typeof g3d.getGroundY === "function") {
+      var gy = g3d.getGroundY(x, z);
+      if (typeof gy === "number" && isFinite(gy)) return gy;
+    }
+    return 0;
+  }
+
+  /* ------------------------------------------------------------------------
+     Soft Web Audio Chime (Zero MP3 Downloads, Safe Fallback)
+     ------------------------------------------------------------------------ */
+  function playChime(type) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      var now = audioCtx.currentTime;
+      var notes = type === "note" ? [523.25, 659.25, 783.99]
+        : type === "wish" ? [392.0, 523.25, 659.25]
+        : type === "finale" ? [440.0, 554.37, 659.25, 880.0]
+        : [587.33, 880.0];
+
+      notes.forEach(function (freq, idx) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.085);
+        gain.gain.exponentialRampToValueAtTime(type === "finale" ? 0.09 : 0.06, now + idx * 0.085 + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.085 + 0.65);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + idx * 0.085);
+        osc.stop(now + idx * 0.085 + 0.72);
+      });
+    } catch (_) {}
+  }
+
+  /* ------------------------------------------------------------------------
+     Procedural Glow Sprite Texture
+     ------------------------------------------------------------------------ */
+  function makeHaloTexture(innerColor) {
+    var c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    var ctx = c.getContext("2d");
+    var g = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
+    g.addColorStop(0.0, "rgba(255,255,255,0.95)");
+    g.addColorStop(0.28, innerColor || "rgba(255,220,196,0.58)");
+    g.addColorStop(0.7, "rgba(255,198,176,0.12)");
+    g.addColorStop(1.0, "rgba(255,198,176,0.0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+
+  /* ------------------------------------------------------------------------
+     Inject Scoped CSS for Note Modal, Bouquet Drawer & Return Pill
+     ------------------------------------------------------------------------ */
+  function injectStyles() {
+    if (document.getElementById("g3d-interactions-style")) return;
+    var style = document.createElement("style");
+    style.id = "g3d-interactions-style";
+    style.textContent = [
+      ".g3d-note-modal{position:fixed;inset:0;z-index:960;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(11,7,18,.68);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);opacity:0;pointer-events:none;transition:opacity .32s ease;}",
+      ".g3d-note-modal.is-open{opacity:1;pointer-events:auto;}",
+      ".g3d-nt-card{position:relative;width:min(440px,100%);padding:30px 26px 24px;border-radius:22px;background:linear-gradient(165deg,rgba(46,28,44,.94),rgba(24,16,30,.96));border:1px solid rgba(242,213,186,.32);box-shadow:0 24px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,244,235,.12);color:#fdf4eb;text-align:center;transform:translateY(14px) scale(.97);transition:transform .34s cubic-bezier(.22,1,.36,1);}",
+      ".g3d-note-modal.is-open .g3d-nt-card{transform:translateY(0) scale(1);}",
+      ".g3d-nt-seal{width:46px;height:46px;margin:-4px auto 14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e47a96,#8d2742 75%);border:2px solid rgba(242,213,186,.5);box-shadow:0 6px 20px rgba(185,55,87,.45);display:flex;align-items:center;justify-content:center;font-size:18px;color:#fdf4eb;}",
+      ".g3d-nt-kicker{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#f2d5ba;opacity:.85;margin:0 0 4px;}",
+      ".g3d-nt-title{font-family:Georgia,serif;font-size:22px;font-weight:600;margin:0 0 4px;color:#fdf4eb;}",
+      ".g3d-nt-title-bn{font-family:'Hind Siliguri',sans-serif;font-size:14px;color:#f2d5ba;margin:0 0 18px;opacity:.92;}",
+      ".g3d-nt-divider{width:54px;height:1px;margin:0 auto 16px;background:linear-gradient(90deg,transparent,rgba(242,213,186,.6),transparent);}",
+      ".g3d-nt-en{font-family:Georgia,serif;font-size:15.5px;line-height:1.62;color:#fbf1e8;margin:0 0 14px;}",
+      ".g3d-nt-bn{font-family:'Hind Siliguri',sans-serif;font-size:14.5px;line-height:1.7;color:#eed7c7;margin:0 0 22px;}",
+      ".g3d-nt-close{appearance:none;border:1px solid rgba(242,213,186,.42);background:rgba(242,213,186,.12);color:#fdf4eb;padding:10px 24px;border-radius:999px;font-family:'Hind Siliguri',sans-serif;font-size:13.5px;cursor:pointer;transition:background .2s,transform .2s;}",
+      ".g3d-nt-close:hover{background:rgba(242,213,186,.24);transform:translateY(-1px);}",
+      ".g3d-nt-foot{margin-top:12px;font-size:11.5px;color:rgba(242,213,186,.65);letter-spacing:.04em;}",
+
+      ".g3d-bq-drawer{position:fixed;inset:0;z-index:955;display:flex;align-items:flex-end;justify-content:center;padding:18px;background:rgba(9,6,15,.56);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .28s ease;}",
+      ".g3d-bq-drawer.is-open{opacity:1;pointer-events:auto;}",
+      ".g3d-bq-sheet{width:min(480px,100%);max-height:76vh;overflow-y:auto;padding:22px 20px 20px;border-radius:22px;background:linear-gradient(170deg,rgba(36,22,36,.96),rgba(20,14,26,.97));border:1px solid rgba(242,213,186,.28);color:#fdf4eb;box-shadow:0 18px 48px rgba(0,0,0,.55);}",
+      ".g3d-bq-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}",
+      ".g3d-bq-head h4{margin:0;font-family:Georgia,serif;font-size:19px;font-weight:600;}",
+      ".g3d-bq-x{appearance:none;border:none;background:rgba(255,255,255,.08);color:#fdf4eb;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;}",
+      ".g3d-bq-grid{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px;}",
+      ".g3d-bq-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;font-size:12px;font-family:'Hind Siliguri',sans-serif;background:rgba(255,255,255,.07);border:1px solid rgba(242,213,186,.22);color:#f7ebe0;}",
+      ".g3d-bq-dot{width:10px;height:10px;border-radius:50%;box-shadow:0 0 8px rgba(255,255,255,.35);}",
+      ".g3d-bq-empty{font-family:'Hind Siliguri',sans-serif;font-size:13.5px;color:rgba(242,213,186,.76);margin:10px 0 18px;}",
+      ".g3d-bq-actions{display:flex;gap:10px;flex-wrap:wrap;}",
+      ".g3d-bq-primary{flex:1;appearance:none;border:none;padding:11px 18px;border-radius:999px;background:linear-gradient(135deg,#e48ba4,#c96482);color:#fff;font-family:'Hind Siliguri',sans-serif;font-size:13.5px;font-weight:600;cursor:pointer;}",
+      ".g3d-bq-secondary{appearance:none;border:1px solid rgba(242,213,186,.32);padding:11px 16px;border-radius:999px;background:transparent;color:#f2d5ba;font-family:'Hind Siliguri',sans-serif;font-size:12.5px;cursor:pointer;}",
+
+      ".g3d-return-pill{position:fixed;left:16px;bottom:18px;z-index:920;display:none;align-items:center;gap:7px;padding:9px 16px;border-radius:999px;border:1px solid rgba(242,213,186,.42);background:rgba(26,18,34,.84);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fdf4eb;font-family:'Hind Siliguri',sans-serif;font-size:13px;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.38);transition:transform .2s,background .2s;}",
+      ".g3d-return-pill.is-visible{display:inline-flex;}",
+      ".g3d-return-pill:hover{background:rgba(46,30,54,.92);transform:translateY(-1px);}"
+    ].join("\n");
+    document.head.appendChild(style);
+  }
+
+  /* ------------------------------------------------------------------------
+     Build Modals & Return Pill
+     ------------------------------------------------------------------------ */
+  function isolate(el) {
+    ["touchstart", "touchmove", "touchend", "pointerdown", "pointermove", "pointerup"].forEach(function (ev) {
+      el.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+    });
+  }
+
+  function buildModals() {
+    if (noteModalEl) return;
+
+    // Bilingual Wax-Sealed Note Modal
+    noteModalEl = document.createElement("div");
+    noteModalEl.className = "g3d-note-modal";
+    noteModalEl.setAttribute("role", "dialog");
+    noteModalEl.setAttribute("aria-modal", "true");
+    noteModalEl.innerHTML =
+      '<div class="g3d-nt-card">' +
+      '  <div class="g3d-nt-seal">✦</div>' +
+      '  <p class="g3d-nt-kicker">Hidden Garden Note</p>' +
+      '  <h3 class="g3d-nt-title"></h3>' +
+      '  <p class="g3d-nt-title-bn"></p>' +
+      '  <div class="g3d-nt-divider"></div>' +
+      '  <p class="g3d-nt-en"></p>' +
+      '  <p class="g3d-nt-bn"></p>' +
+      '  <button type="button" class="g3d-nt-close">রাখলাম · Keep Note</button>' +
+      '  <div class="g3d-nt-foot"></div>' +
+      '</div>';
+    noteTitleEl = noteModalEl.querySelector(".g3d-nt-title");
+    noteTitleBnEl = noteModalEl.querySelector(".g3d-nt-title-bn");
+    noteEnEl = noteModalEl.querySelector(".g3d-nt-en");
+    noteBnEl = noteModalEl.querySelector(".g3d-nt-bn");
+    noteCounterEl = noteModalEl.querySelector(".g3d-nt-foot");
+
+    isolate(noteModalEl);
+    noteModalEl.addEventListener("click", function (e) {
+      if (e.target === noteModalEl || e.target.closest(".g3d-nt-close")) closeNoteModal();
+    });
+    document.body.appendChild(noteModalEl);
+
+    // Bouquet Quick Drawer
+    bouquetDrawerEl = document.createElement("div");
+    bouquetDrawerEl.className = "g3d-bq-drawer";
+    bouquetDrawerEl.innerHTML =
+      '<div class="g3d-bq-sheet">' +
+      '  <div class="g3d-bq-head">' +
+      '    <h4>Collected Bouquet</h4>' +
+      '    <button type="button" class="g3d-bq-x" aria-label="Close">×</button>' +
+      '  </div>' +
+      '  <div class="g3d-bq-body"></div>' +
+      '</div>';
+    bouquetBodyEl = bouquetDrawerEl.querySelector(".g3d-bq-body");
+    isolate(bouquetDrawerEl);
+    bouquetDrawerEl.addEventListener("click", function (e) {
+      if (e.target === bouquetDrawerEl || e.target.closest(".g3d-bq-x")) closeBouquetDrawer();
+    });
+    document.body.appendChild(bouquetDrawerEl);
+
+    // Return to Garden floating button (shown on other scenes after exploring)
+    returnBtnEl = document.createElement("button");
+    returnBtnEl.type = "button";
+    returnBtnEl.className = "g3d-return-pill";
+    returnBtnEl.innerHTML = "<span>←</span><span>বাগানে ফিরুন · Return to Garden</span>";
+    isolate(returnBtnEl);
+    returnBtnEl.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (g3d) {
+        g3d.goScene(2);
+        setTimeout(function () { g3d.setExploring(true); }, 180);
+      }
+    });
+    document.body.appendChild(returnBtnEl);
+
+    // Close modals cleanly on Escape without leaving explore mode
+    window.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (noteModalEl.classList.contains("is-open")) {
+        e.stopPropagation();
+        closeNoteModal();
+      } else if (bouquetDrawerEl.classList.contains("is-open")) {
+        e.stopPropagation();
+        closeBouquetDrawer();
+      }
+    }, true);
+  }
+
+  function openNoteModal(item) {
+    activeTarget = null;
+    if (g3d && g3d.setInteractPrompt) g3d.setInteractPrompt({ visible: false });
+    noteTitleEl.textContent = item.title;
+    noteTitleBnEl.textContent = item.titleBn;
+    noteEnEl.textContent = item.en;
+    noteBnEl.textContent = item.bn;
+    noteCounterEl.textContent = "Notes found: " + progress.notes.length + " / " + TOTAL_NOTES;
+    noteModalEl.classList.add("is-open");
+  }
+
+  function closeNoteModal() {
+    if (noteModalEl) noteModalEl.classList.remove("is-open");
+  }
+
+  function hexCss(num) {
+    return "#" + ("000000" + num.toString(16)).slice(-6);
+  }
+
+  function openBouquetDrawer() {
+    activeTarget = null;
+    if (g3d && g3d.setInteractPrompt) g3d.setInteractPrompt({ visible: false });
+    var html = "";
+    html += '<p style="margin:0 0 6px;font-size:13px;color:#f2d5ba;font-family:\'Hind Siliguri\',sans-serif;">' +
+            'ফুল সংগ্রহ: <b>' + progress.flowers.length + '/' + TOTAL_FLOWERS + '</b> · ' +
+            'চিঠি: <b>' + progress.notes.length + '/' + TOTAL_NOTES + '</b>' +
+            (progress.wishes ? ' · ইচ্ছে: <b>' + progress.wishes + '</b>' : '') +
+            '</p>';
+
+    if (!progress.flowers.length) {
+      html += '<p class="g3d-bq-empty">বাগানের ৬টি ফুলের বাগান থেকে উজ্জ্বল ফুলগুলোর কাছে গিয়ে সংগ্রহ করো — হাতে ছোট্ট তোড়া তৈরি হবে।</p>';
+    } else {
+      html += '<div class="g3d-bq-grid">';
+      progress.flowers.forEach(function (id) {
+        var found = FLOWER_CATALOG[id];
+        if (!found) return;
+        html += '<span class="g3d-bq-pill"><span class="g3d-bq-dot" style="background:' + hexCss(found.color) + '"></span>' + found.labelBn + '</span>';
+      });
+      html += '</div>';
+    }
+
+    html += '<div class="g3d-bq-actions">';
+    html += '<button type="button" class="g3d-bq-primary" data-bq-go="3">Full Bouquet দেখো (Scene 03)</button>';
+    if (progress.flowers.length || progress.notes.length) {
+      html += '<button type="button" class="g3d-bq-secondary" data-bq-reset="1">Reset</button>';
+    }
+    html += '</div>';
+
+    bouquetBodyEl.innerHTML = html;
+    var goBtn = bouquetBodyEl.querySelector("[data-bq-go]");
+    if (goBtn) {
+      goBtn.addEventListener("click", function () {
+        closeBouquetDrawer();
+        if (g3d) g3d.goScene(3);
+      });
+    }
+    var rstBtn = bouquetBodyEl.querySelector("[data-bq-reset]");
+    if (rstBtn) {
+      rstBtn.addEventListener("click", function () {
+        resetProgress();
+        openBouquetDrawer();
+      });
+    }
+    bouquetDrawerEl.classList.add("is-open");
+  }
+
+  function closeBouquetDrawer() {
+    if (bouquetDrawerEl) bouquetDrawerEl.classList.remove("is-open");
+  }
+
+  function resetProgress() {
+    progress = { flowers: [], notes: [], wishes: 0 };
+    wishIndex = 0;
+    saveProgress();
+    flowerEntries.forEach(function (e) {
+      e.collected = false;
+      e.group.visible = true;
+      e.group.scale.setScalar(1);
+    });
+    noteEntries.forEach(function (e) {
+      e.opened = false;
+      e.halo.material.opacity = 0.65;
+      e.ring.material.opacity = 0.48;
+      e.seal.material.emissiveIntensity = 0.55;
+    });
+    if (window.Character3D && window.Character3D.setHeldFlowers) {
+      window.Character3D.setHeldFlowers([]);
+    }
+    if (g3d) {
+      g3d.setStats({ flowers: 0, totalFlowers: TOTAL_FLOWERS, notes: 0, totalNotes: TOTAL_NOTES });
+      g3d.showToast("বাগান আবার নতুন করে সাজানো হলো", 2000);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Build 3D Collectible Flowers & Hidden Note Pedestals
+     ------------------------------------------------------------------------ */
+  function buildCollectibles() {
+    if (built || !scene) return;
+    built = true;
+
+    var flowerHaloTex = makeHaloTexture("rgba(255,228,198,0.62)");
+    var noteHaloTex = makeHaloTexture("rgba(248,186,204,0.68)");
+
+    var stemGeo = new THREE.CylinderGeometry(0.022, 0.032, 1.0, 6);
+    stemGeo.translate(0, 0.5, 0);
+    var stemMat = new THREE.MeshStandardMaterial({ color: 0x2f6840, roughness: 0.72 });
+
+    var ringGeo = new THREE.RingGeometry(0.32, 0.44, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+
+    var sharedHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false });
+    var sharedFlowerHitGeo = new THREE.SphereGeometry(0.68, 6, 6);
+    var sharedNoteHitGeo = new THREE.SphereGeometry(0.75, 6, 6);
+
+    var headGeos = {
+      tulip: new THREE.SphereGeometry(0.18, 9, 8, 0, Math.PI * 2, 0.3, 1.9),
+      rose: new THREE.DodecahedronGeometry(0.2, 1),
+      sunflower: new THREE.CylinderGeometry(0.3, 0.24, 0.1, 12),
+      lily: new THREE.ConeGeometry(0.24, 0.36, 6, 1, true),
+      lavender: new THREE.ConeGeometry(0.11, 0.52, 6),
+      daisy: new THREE.CylinderGeometry(0.2, 0.16, 0.07, 10),
+      marigold: new THREE.DodecahedronGeometry(0.19, 1)
+    };
+    headGeos.lily.rotateX(Math.PI);
+    headGeos.sunflower.rotateX(Math.PI * 0.35);
+
+    var leafGeo = new THREE.SphereGeometry(0.1, 6, 5);
+    leafGeo.scale(1.6, 0.3, 0.65);
+
+    // Build hero flowers from FLOWER_ITEMS
+    FLOWER_ITEMS.forEach(function (item, idx) {
+      var groundY = sampleGroundY(item.x, item.z);
+      var grp = new THREE.Group();
+      grp.position.set(item.x, groundY, item.z);
+
+      var stem = new THREE.Mesh(stemGeo, stemMat);
+      stem.scale.y = item.h;
+      grp.add(stem);
+
+      var leafL = new THREE.Mesh(leafGeo, stemMat);
+      leafL.position.set(-0.1, item.h * 0.42, 0);
+      leafL.rotation.z = 0.55;
+      var leafR = new THREE.Mesh(leafGeo, stemMat);
+      leafR.position.set(0.1, item.h * 0.36, 0);
+      leafR.rotation.z = -0.5;
+      grp.add(leafL, leafR);
+
+      var headMat = new THREE.MeshStandardMaterial({
+        color: item.color,
+        roughness: 0.42,
+        emissive: item.color,
+        emissiveIntensity: 0.34,
+        side: THREE.DoubleSide
+      });
+      var head = new THREE.Mesh(headGeos[item.species] || headGeos.rose, headMat);
+      head.position.y = item.h + (item.species === "lavender" ? 0.16 : 0.06);
+      grp.add(head);
+
+      if (item.species === "sunflower" || item.species === "daisy") {
+        var core = new THREE.Mesh(
+          new THREE.SphereGeometry(item.species === "sunflower" ? 0.14 : 0.08, 8, 6),
+          new THREE.MeshStandardMaterial({ color: item.species === "sunflower" ? 0x4b2a14 : 0xf2b728, roughness: 0.7 })
+        );
+        core.position.set(0, item.h + 0.08, item.species === "sunflower" ? 0.06 : 0.02);
+        grp.add(core);
+      }
+
+      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: flowerHaloTex,
+        color: item.color,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      }));
+      halo.scale.set(1.35, 1.35, 1);
+      halo.position.y = item.h + 0.1;
+      grp.add(halo);
+
+      var ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+        color: item.color,
+        transparent: true,
+        opacity: 0.48,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }));
+      ring.position.y = 0.03;
+      grp.add(ring);
+
+      // Invisible generous raycast sphere for effortless mobile tapping
+      var hit = new THREE.Mesh(sharedFlowerHitGeo, sharedHitMat);
+      hit.position.y = item.h;
+      hit.userData = { interactType: "flower", id: item.id };
+      grp.add(hit);
+
+      var alreadyCollected = progress.flowers.indexOf(item.id) !== -1;
+      grp.visible = !alreadyCollected;
+
+      scene.add(grp);
+      flowerEntries.push({
+        item: item,
+        baseY: groundY,
+        group: grp,
+        head: head,
+        halo: halo,
+        ring: ring,
+        hit: hit,
+        phase: idx * 0.73,
+        collected: alreadyCollected
+      });
+    });
+
+    // Build Hidden Bilingual Note Pedestals from NOTE_ITEMS
+    var pedGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.92, 8);
+    var pedMat = new THREE.MeshStandardMaterial({ color: 0xe6dbd2, roughness: 0.65 });
+    var envGeo = new THREE.BoxGeometry(0.42, 0.28, 0.036);
+    var sealGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.044, 12);
+
+    NOTE_ITEMS.forEach(function (item, idx) {
+      var groundY = sampleGroundY(item.x, item.z);
+      var grp = new THREE.Group();
+      grp.position.set(item.x, groundY, item.z);
+
+      var ped = new THREE.Mesh(pedGeo, pedMat);
+      ped.position.y = 0.46;
+      grp.add(ped);
+
+      var cardGroup = new THREE.Group();
+      cardGroup.position.y = 1.24;
+
+      var env = new THREE.Mesh(envGeo, new THREE.MeshStandardMaterial({
+        color: 0xfdf2e6,
+        roughness: 0.45,
+        emissive: 0x5c362c,
+        emissiveIntensity: 0.34
+      }));
+      var seal = new THREE.Mesh(sealGeo, new THREE.MeshStandardMaterial({
+        color: 0xb93757,
+        roughness: 0.35,
+        emissive: 0x8d1f3a,
+        emissiveIntensity: 0.55
+      }));
+      seal.rotation.x = Math.PI / 2;
+      seal.position.z = 0.015;
+      cardGroup.add(env, seal);
+      grp.add(cardGroup);
+
+      var alreadyOpened = progress.notes.indexOf(item.id) !== -1;
+
+      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: noteHaloTex,
+        color: 0xf8c8d6,
+        transparent: true,
+        opacity: alreadyOpened ? 0.25 : 0.68,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      }));
+      halo.scale.set(1.5, 1.5, 1);
+      halo.position.y = 1.24;
+      grp.add(halo);
+
+      var ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+        color: 0xf2d5ba,
+        transparent: true,
+        opacity: alreadyOpened ? 0.16 : 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }));
+      ring.position.y = 0.03;
+      grp.add(ring);
+
+      var hit = new THREE.Mesh(sharedNoteHitGeo, sharedHitMat);
+      hit.position.y = 1.24;
+      hit.userData = { interactType: "note", id: item.id };
+      grp.add(hit);
+
+      scene.add(grp);
+      noteEntries.push({
+        item: item,
+        baseY: groundY,
+        group: grp,
+        cardGroup: cardGroup,
+        seal: seal,
+        halo: halo,
+        ring: ring,
+        hit: hit,
+        phase: idx * 0.91,
+        opened: alreadyOpened
+      });
+    });
+
+    // Apply saved state to HUD & held mini bouquet
+    syncSharedProgress();
+    g3d.setStats({
+      flowers: progress.flowers.length,
+      totalFlowers: TOTAL_FLOWERS,
+      notes: progress.notes.length,
+      totalNotes: TOTAL_NOTES
+    });
+    if (window.Character3D && window.Character3D.setHeldFlowers) {
+      window.Character3D.setHeldFlowers(getCollectedColors());
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Interaction Actions
+     ------------------------------------------------------------------------ */
+  function collectFlower(entry) {
+    if (!entry || entry.collected) return;
+    entry.collected = true;
+
+    progress.flowers.push(entry.item.id);
+    saveProgress();
+
+    var isAllDone = progress.flowers.length === TOTAL_FLOWERS;
+    playChime(isAllDone ? "finale" : "pick");
+
+    if (window.Character3D) {
+      window.Character3D.triggerAction(isAllDone ? "joy" : "pick", isAllDone ? 1.15 : 0.9);
+    }
+
+    // Spawn flying pickup animation from flower spot to character hand
+    var baseY = typeof entry.baseY === "number" ? entry.baseY : sampleGroundY(entry.item.x, entry.item.z);
+    var startY = baseY + entry.item.h + 0.1;
+    var flyMat = new THREE.MeshBasicMaterial({ color: entry.item.color });
+    var flyOrb = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), flyMat);
+    flyOrb.position.set(entry.item.x, startY, entry.item.z);
+    scene.add(flyOrb);
+    flyingPickups.push({ mesh: flyOrb, t: 0, dur: 0.56, sx: entry.item.x, sy: startY, sz: entry.item.z });
+
+    entry.group.visible = false;
+    g3d.spawnPetalBurst(entry.item.x, baseY + entry.item.h, entry.item.z, 18);
+    g3d.setStats({
+      flowers: progress.flowers.length,
+      totalFlowers: TOTAL_FLOWERS,
+      notes: progress.notes.length,
+      totalNotes: TOTAL_NOTES
+    });
+
+    setTimeout(function () {
+      if (window.Character3D && window.Character3D.setHeldFlowers) {
+        window.Character3D.setHeldFlowers(getCollectedColors());
+      }
+    }, 340);
+
+    if (isAllDone) {
+      g3d.showToast("সব " + TOTAL_FLOWERS + "টি ফুল সংগ্রহ সম্পূর্ণ! ✨ Full Bouquet ready", 3200);
+    } else {
+      g3d.showToast(entry.item.labelBn + " সংগ্রহ করলে (" + progress.flowers.length + "/" + TOTAL_FLOWERS + ")", 2100);
+    }
+  }
+
+  function readNote(entry) {
+    if (!entry) return;
+    var firstTime = !entry.opened;
+    if (firstTime) {
+      entry.opened = true;
+      if (progress.notes.indexOf(entry.item.id) === -1) {
+        progress.notes.push(entry.item.id);
+        saveProgress();
+      }
+      entry.halo.material.opacity = 0.25;
+      entry.ring.material.opacity = 0.16;
+      entry.seal.material.emissiveIntensity = 0.15;
+      g3d.setStats({
+        flowers: progress.flowers.length,
+        totalFlowers: TOTAL_FLOWERS,
+        notes: progress.notes.length,
+        totalNotes: TOTAL_NOTES
+      });
+    }
+    playChime("note");
+    if (window.Character3D) window.Character3D.triggerAction("interact", 0.78);
+    openNoteModal(entry.item);
+  }
+
+  function dropPondWish() {
+    var p = g3d.getPlayerState();
+    var layout = g3d.getLayout ? g3d.getLayout() : null;
+    var pond = (layout && layout.pond) ? layout.pond : { x: 0, z: 0 };
+    var dx = p.x - pond.x;
+    var dz = p.z - pond.z;
+    var dLen = Math.hypot(dx, dz) || 1;
+    var wx = pond.x + (dx / dLen) * 7.15;
+    var wz = pond.z + (dz / dLen) * 7.15;
+
+    progress.wishes += 1;
+    saveProgress();
+    playChime("wish");
+
+    if (window.Character3D) window.Character3D.triggerAction("interact", 0.75);
+    g3d.spawnWishLantern(wx, wz);
+    g3d.spawnRipple(wx, wz, 1.3);
+    g3d.showToast(WISH_LINES[wishIndex % WISH_LINES.length], 2900);
+    wishIndex++;
+  }
+
+  function openGazeboLetter() {
+    if (finalePending) return;
+    finalePending = true;
+    playChime("finale");
+
+    var g = g3d.getLayout().gazebo;
+    if (window.Character3D) window.Character3D.triggerAction("joy", 1.1);
+    g3d.spawnPetalBurst(g.x, g.floorY + 1.5, g.z, 28);
+    g3d.showToast("গ্যাজেবোর শেষ চিঠি খোলা হচ্ছে…", 2000);
+
+    setTimeout(function () {
+      finalePending = false;
+      hadEnteredGarden = true;
+      g3d.goScene(4);
+    }, 780);
+  }
+
+  /* ------------------------------------------------------------------------
+     Proximity Evaluation & Per-Frame Update
+     ------------------------------------------------------------------------ */
+  function update(dt, player, elapsed) {
+    if (!built || !player) return;
+
+    // Gentle breathing/floating animation on all uncollected items (visible during intro too!)
+    for (var i = 0; i < flowerEntries.length; i++) {
+      var fe = flowerEntries[i];
+      if (fe.collected) continue;
+      var s = 1.0 + Math.sin(elapsed * 2.4 + fe.phase) * 0.08;
+      fe.halo.scale.set(1.32 * s, 1.32 * s, 1);
+      fe.ring.scale.setScalar(0.95 + Math.sin(elapsed * 2.0 + fe.phase) * 0.14);
+      fe.head.rotation.y += dt * 0.65;
+    }
+
+    for (var j = 0; j < noteEntries.length; j++) {
+      var ne = noteEntries[j];
+      ne.cardGroup.position.y = 1.24 + Math.sin(elapsed * 1.9 + ne.phase) * 0.065;
+      ne.cardGroup.rotation.y = Math.sin(elapsed * 0.72 + ne.phase) * 0.35;
+      ne.halo.position.y = ne.cardGroup.position.y;
+      if (!ne.opened) {
+        var ns = 1.0 + Math.sin(elapsed * 2.8 + ne.phase) * 0.1;
+        ne.halo.scale.set(1.48 * ns, 1.48 * ns, 1);
+        ne.ring.scale.setScalar(0.94 + Math.sin(elapsed * 2.2 + ne.phase) * 0.12);
+      }
+    }
+
+    // Update flying flower pickup orbs converging toward player's hand
+    for (var f = flyingPickups.length - 1; f >= 0; f--) {
+      var fp = flyingPickups[f];
+      fp.t += dt / fp.dur;
+      var u = Math.min(1, fp.t);
+      var ease = 1 - Math.pow(1 - u, 3);
+      fp.mesh.position.x = fp.sx + (player.x - fp.sx) * ease;
+      fp.mesh.position.z = fp.sz + (player.z - fp.sz) * ease;
+      fp.mesh.position.y = fp.sy + (player.y + 1.15 - fp.sy) * ease + Math.sin(u * Math.PI) * 0.95;
+      fp.mesh.scale.setScalar(Math.max(0.1, 1 - u * 0.75));
+      fp.mesh.rotation.y += dt * 6;
+      if (u >= 1) {
+        scene.remove(fp.mesh);
+        fp.mesh.geometry.dispose();
+        fp.mesh.material.dispose();
+        flyingPickups.splice(f, 1);
+      }
+    }
+
+    if (!g3d.isExploring()) {
+      activeTarget = null;
+      return;
+    }
+
+    hadEnteredGarden = true;
+
+    // Gentle butterfly scatter as player walks past them
+    scatterCooldown = Math.max(0, scatterCooldown - dt);
+    if (player.isMoving && scatterCooldown <= 0) {
+      var butterflies = g3d.getButterflies();
+      for (var b = 0; b < butterflies.length; b++) {
+        if (Math.hypot(butterflies[b].x - player.x, butterflies[b].z - player.z) < 2.6) {
+          g3d.scatterButterflies(player.x, player.z);
+          scatterCooldown = 1.8;
+          break;
+        }
+      }
+    }
+
+    // Clear target & hide prompt while any modal, drawer, or 3D bouquet overlay is open
+    if (isAnyOverlayOpen()) {
+      activeTarget = null;
+      g3d.setInteractPrompt({ visible: false });
+      return;
+    }
+
+    // Find closest contextual interaction
+    var best = null;
+    var bestDist = 2.75;
+
+    for (var fi = 0; fi < flowerEntries.length; fi++) {
+      var fEntry = flowerEntries[fi];
+      if (fEntry.collected) continue;
+      var fd = Math.hypot(fEntry.item.x - player.x, fEntry.item.z - player.z);
+      if (fd < bestDist) {
+        bestDist = fd;
+        best = { type: "flower", entry: fEntry, dist: fd };
+      }
+    }
+
+    for (var ni = 0; ni < noteEntries.length; ni++) {
+      var nEntry = noteEntries[ni];
+      var nd = Math.hypot(nEntry.item.x - player.x, nEntry.item.z - player.z);
+      if (nd < bestDist) {
+        bestDist = nd;
+        best = { type: "note", entry: nEntry, dist: nd };
+      }
+    }
+
+    if (!best) {
+      var gz = g3d.getLayout().gazebo;
+      var gDist = Math.hypot(gz.x - player.x, gz.z - player.z);
+      if (gDist < 3.6) {
+        best = { type: "gazebo-letter", dist: gDist };
+      } else {
+        var pond = g3d.getLayout().pond;
+        var pDist = Math.hypot(pond.x - player.x, pond.z - player.z);
+        if (pDist >= 9.0 && pDist <= 13.6) {
+          best = { type: "wish-pond", dist: pDist };
+        }
+      }
+    }
+
+    activeTarget = best;
+    var keyHint = isTouchLike() ? "Tap" : "E";
+
+    if (!best) {
+      g3d.setInteractPrompt({ visible: false });
+    } else if (best.type === "flower") {
+      g3d.setInteractPrompt({
+        visible: true,
+        icon: "flower",
+        label: "Pick " + best.entry.item.labelBn,
+        key: keyHint
+      });
+    } else if (best.type === "note") {
+      g3d.setInteractPrompt({
+        visible: true,
+        icon: "letter",
+        variant: "note",
+        label: best.entry.opened ? "Re-read Note" : "Read Hidden Note",
+        key: keyHint
+      });
+    } else if (best.type === "gazebo-letter") {
+      g3d.setInteractPrompt({
+        visible: true,
+        icon: "letter",
+        variant: "note",
+        label: "Open Final Letter",
+        key: keyHint
+      });
+    } else if (best.type === "wish-pond") {
+      g3d.setInteractPrompt({
+        visible: true,
+        icon: "water",
+        label: "Drop a Wish",
+        key: keyHint
+      });
+    }
+  }
+
+  function onInteract() {
+    if (isAnyOverlayOpen() || !activeTarget) return;
+    if (activeTarget.type === "flower") collectFlower(activeTarget.entry);
+    else if (activeTarget.type === "note") readNote(activeTarget.entry);
+    else if (activeTarget.type === "gazebo-letter") openGazeboLetter();
+    else if (activeTarget.type === "wish-pond") dropPondWish();
+  }
+
+  function onTapWorld(raycaster) {
+    if (!built || !raycaster || isAnyOverlayOpen()) return false;
+
+    // 1. Check flower hit spheres
+    var flowerHits = flowerEntries.filter(function (e) { return !e.collected; }).map(function (e) { return e.hit; });
+    var fh = raycaster.intersectObjects(flowerHits, false);
+    if (fh.length) {
+      var fid = fh[0].object.userData.id;
+      for (var i = 0; i < flowerEntries.length; i++) {
+        if (flowerEntries[i].item.id === fid) {
+          var p = g3d.getPlayerState();
+          if (Math.hypot(flowerEntries[i].item.x - p.x, flowerEntries[i].item.z - p.z) < 9.0) {
+            collectFlower(flowerEntries[i]);
+          } else {
+            g3d.showToast("আরেকটু কাছে গিয়ে ফুলটি তোলো", 1700);
+          }
+          return true;
+        }
+      }
+    }
+
+    // 2. Check note hit spheres
+    var noteHits = noteEntries.map(function (e) { return e.hit; });
+    var nh = raycaster.intersectObjects(noteHits, false);
+    if (nh.length) {
+      var nid = nh[0].object.userData.id;
+      for (var j = 0; j < noteEntries.length; j++) {
+        if (noteEntries[j].item.id === nid) {
+          var p2 = g3d.getPlayerState();
+          if (Math.hypot(noteEntries[j].item.x - p2.x, noteEntries[j].item.z - p2.z) < 9.5) {
+            readNote(noteEntries[j]);
+          } else {
+            g3d.showToast("চিঠিটির কাছে গিয়ে খোলো", 1700);
+          }
+          return true;
+        }
+      }
+    }
+
+    // 3. Check gazebo floating envelope
+    var gz = g3d.getLayout().gazebo;
+    var envPoint = new THREE.Vector3(gz.x, gz.floorY + 1.48, gz.z);
+    if (raycaster.ray.distanceSqToPoint(envPoint) < 0.85 * 0.85) {
+      var p3 = g3d.getPlayerState();
+      if (Math.hypot(gz.x - p3.x, gz.z - p3.z) < 8.5) {
+        openGazeboLetter();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function onSceneChange(isGardenActive) {
+    if (!isGardenActive) activeTarget = null;
+    if (!returnBtnEl) return;
+    if (isGardenActive) {
+      returnBtnEl.classList.remove("is-visible");
+    } else if (hadEnteredGarden) {
+      returnBtnEl.classList.add("is-visible");
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Attach to Garden3D
+     ------------------------------------------------------------------------ */
+  function attach(api) {
+    if (g3d || !api || !api.getScene()) return;
+    g3d = api;
+    scene = api.getScene();
+
+    injectStyles();
+    buildModals();
+    buildCollectibles();
+
+    api.setOnBouquetClick(openBouquetDrawer);
+    api.setOnInteractClick(onInteract);
+
+    var handler = {
+      init: function () {},
+      update: update,
+      onInteract: onInteract,
+      onTapWorld: onTapWorld,
+      onSceneChange: onSceneChange
+    };
+    api.setInteractionHandler(handler);
+
+    // Ensure Character3D gets held bouquet even if it attached slightly after us
+    setTimeout(function () {
+      if (window.Character3D && window.Character3D.setHeldFlowers) {
+        window.Character3D.setHeldFlowers(getCollectedColors());
+      }
+    }, 300);
+
+    window.Interactions3D = {
+      getProgress: function () { return window.GardenProgress; },
+      openBouquetDrawer: openBouquetDrawer,
+      resetProgress: resetProgress,
+      openNoteById: function (id) {
+        for (var i = 0; i < noteEntries.length; i++) {
+          if (noteEntries[i].item.id === id) { readNote(noteEntries[i]); break; }
+        }
+      }
+    };
+  }
+
+  if (window.Garden3D && window.Garden3D.isReady && window.Garden3D.isReady()) {
+    attach(window.Garden3D);
+  } else {
+    document.addEventListener("garden3d:ready", function (e) {
+      attach(e.detail || window.Garden3D);
+    });
+  }
+})();

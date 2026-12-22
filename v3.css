@@ -1,0 +1,350 @@
+/* ==========================================================================
+   A GARDEN MADE OF YOU — STEP 1 UPGRADE PACK (v3.css)
+   - Bangla Typography (Noto Serif Bengali + Hind Siliguri)
+   - EN | বাংলা Letter Toggle (Scene 04)
+   - Two-Way Wish Share / Copy Bar (Scene 06)
+   - Synced Lyrics Overlay (linked to song.mp3)
+   ========================================================================== */
+
+:root {
+  --v3-bn-serif: "Noto Serif Bengali", "Hind Siliguri", Georgia, serif;
+  --v3-bn-sans: "Hind Siliguri", sans-serif;
+  --v3-accent: #f49abf;
+  --v3-glow: rgba(244, 154, 191, 0.42);
+  --v3-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --v3-safe-top: var(--safe-top, env(safe-area-inset-top, 0px));
+  --v3-safe-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+body[data-v2-mood="rain"] {
+  --v3-accent: #9fd0f7;
+  --v3-glow: rgba(142, 194, 245, 0.42);
+}
+
+body[data-v2-mood="golden"] {
+  --v3-accent: #ffd08d;
+  --v3-glow: rgba(255, 196, 128, 0.46);
+}
+
+/* --------------------------------------------------------------------------
+   Scene 04 — EN | বাংলা Language Toggle
+   -------------------------------------------------------------------------- */
+
+.v3-lang-bar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.v3-lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(58, 30, 46, 0.1);
+  border: 1px solid rgba(112, 58, 82, 0.22);
+}
+
+.v3-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(84, 42, 62, 0.72);
+  font-size: 0.68rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+
+.v3-lang-btn[data-lang="bn"] {
+  font-family: var(--v3-bn-sans);
+  font-size: 0.74rem;
+  letter-spacing: 0;
+}
+
+.v3-lang-btn:hover {
+  color: rgba(56, 22, 38, 0.96);
+}
+
+.v3-lang-btn:active {
+  transform: scale(0.95);
+}
+
+.v3-lang-btn.is-active {
+  color: #fff8f5;
+  background: linear-gradient(135deg, #a8486f 0%, #7d365c 100%);
+  box-shadow: 0 3px 10px rgba(132, 48, 88, 0.3);
+}
+
+.v3-lang-btn:focus-visible {
+  outline: 2px solid #a8486f;
+  outline-offset: 2px;
+}
+
+/* Smooth crossfade when toggling language */
+.letter-card.v3-lang-fading #letter-date,
+.letter-card.v3-lang-fading #letter-salutation,
+.letter-card.v3-lang-fading #letter-body,
+.letter-card.v3-lang-fading #letter-signoff {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.letter-card #letter-date,
+.letter-card #letter-salutation,
+.letter-card #letter-body,
+.letter-card #letter-signoff {
+  transition: opacity 0.28s ease;
+}
+
+/* Crisp Bangla Serif Styling inside Letter Card */
+.letter-card.v3-is-bn #letter-date {
+  font-family: var(--v3-bn-sans) !important;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 0.78rem;
+}
+
+.letter-card.v3-is-bn #letter-salutation {
+  font-family: var(--v3-bn-serif) !important;
+  font-style: normal !important;
+  font-weight: 600;
+  font-size: clamp(1.22rem, 4.4vw, 1.46rem);
+  line-height: 1.5;
+}
+
+.letter-card.v3-is-bn .letter-para {
+  font-family: var(--v3-bn-serif) !important;
+  font-style: normal !important;
+  font-weight: 400;
+  font-size: clamp(0.95rem, 3.6vw, 1.05rem);
+  line-height: 1.88;
+}
+
+.letter-card.v3-is-bn #letter-closing {
+  font-family: var(--v3-bn-serif) !important;
+  font-style: normal !important;
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+
+.letter-card.v3-is-bn #letter-signature {
+  font-family: var(--v3-bn-serif) !important;
+  font-style: normal !important;
+  font-weight: 600;
+  font-size: clamp(1.3rem, 4.8vw, 1.56rem);
+  line-height: 1.5;
+}
+
+.v3-whisper-bn {
+  font-family: var(--v3-bn-sans) !important;
+  letter-spacing: 0.02em !important;
+  text-transform: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Scene 06 — Two-Way Wish Delivery & Quick Share / Copy Bar
+   -------------------------------------------------------------------------- */
+
+.v3-wish-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.v3-wish-meta[hidden] {
+  display: none;
+}
+
+.v3-wish-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 224, 210, 0.28);
+  background: rgba(255, 224, 236, 0.08);
+  color: rgba(255, 238, 244, 0.92);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
+}
+
+.v3-wish-action-btn:hover {
+  background: rgba(244, 154, 191, 0.2);
+  border-color: rgba(255, 224, 206, 0.54);
+}
+
+.v3-wish-action-btn:active {
+  transform: scale(0.95);
+}
+
+.v3-wish-action-btn:focus-visible {
+  outline: 2px solid var(--v2-accent, var(--v3-accent));
+  outline-offset: 2px;
+}
+
+.v3-wish-action-btn svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.v3-wish-action-btn.is-primary {
+  color: #26101f;
+  border-color: rgba(255, 240, 226, 0.55);
+  background: linear-gradient(135deg, #fff0de 0%, var(--v2-accent, var(--v3-accent)) 100%);
+  font-weight: 500;
+}
+
+.v3-wish-action-btn.is-done {
+  border-color: rgba(164, 232, 192, 0.55);
+  color: #d6ffea;
+  background: rgba(68, 168, 118, 0.22);
+}
+
+.v3-delivery-note {
+  width: 100%;
+  text-align: center;
+  font-size: 0.7rem;
+  letter-spacing: 0.07em;
+  color: rgba(255, 228, 204, 0.72);
+  margin-top: 1px;
+}
+
+/* --------------------------------------------------------------------------
+   Synced Lyrics Subtitle Pill (Tied to song.mp3)
+   -------------------------------------------------------------------------- */
+
+.v3-lyrics {
+  position: fixed;
+  top: calc(54px + var(--v3-safe-top));
+  left: 50%;
+  z-index: 48;
+  box-sizing: border-box;
+  width: min(88vw, 520px);
+  padding: 5px 14px;
+  border-radius: 999px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, -6px, 0);
+  transition: opacity 0.45s var(--v3-ease), transform 0.45s var(--v3-ease);
+  background: radial-gradient(ellipse 80% 100% at 50% 50%, rgba(16, 8, 24, 0.56) 0%, rgba(16, 8, 24, 0.14) 80%, transparent 100%);
+}
+
+.v3-lyrics.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.v3-lyrics-text {
+  display: inline-block;
+  font-family: var(--font-display, Georgia, serif);
+  font-style: italic;
+  font-size: clamp(0.88rem, 3.2vw, 1.04rem);
+  line-height: 1.42;
+  color: rgba(255, 244, 240, 0.94);
+  text-shadow:
+    0 2px 12px rgba(8, 2, 16, 0.92),
+    0 0 18px var(--v2-glow, var(--v3-glow));
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.v3-lyrics.is-swapping .v3-lyrics-text {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.v3-lyrics.v3-is-bn .v3-lyrics-text {
+  font-family: var(--v3-bn-serif);
+  font-style: normal;
+  font-size: clamp(0.88rem, 3.2vw, 1.02rem);
+  line-height: 1.62;
+}
+
+/* On desktop sit gently above the bottom progress dots clear of the docks */
+@media (min-width: 760px) {
+  .v3-lyrics {
+    top: auto;
+    bottom: calc(46px + var(--v3-safe-bottom));
+    max-width: min(56vw, 560px);
+  }
+}
+
+/* Keep letter reading, toasts, modals & 3D explore mode totally distraction-free */
+body:has(.memory-modal.is-open) .v3-lyrics,
+body:has(#scene-4.is-active.is-reading) .v3-lyrics,
+body:has(.v2-toast.is-visible) .v3-lyrics,
+body:has(#scene-2.is-active.g3d-active.g3d-exploring) .v3-lyrics,
+body:has(.bq3d-modal.is-open) .v3-lyrics,
+body:has(.g3d-note-modal.is-open) .v3-lyrics,
+body:has(.g3d-bq-drawer.is-open) .v3-lyrics {
+  opacity: 0 !important;
+}
+
+/* Tiny Lyrics Toggle inside v2 Vinyl Player Card */
+.v3-cc-btn {
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 228, 238, 0.26);
+  background: rgba(255, 224, 236, 0.08);
+  color: rgba(255, 238, 244, 0.88);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s ease, border-color 0.25s ease, opacity 0.25s ease, transform 0.2s ease;
+}
+
+.v3-cc-btn:hover {
+  background: rgba(255, 224, 236, 0.16);
+  border-color: rgba(255, 228, 238, 0.44);
+}
+
+.v3-cc-btn:active {
+  transform: scale(0.95);
+}
+
+.v3-cc-btn:focus-visible {
+  outline: 2px solid var(--v2-accent, var(--v3-accent));
+  outline-offset: 2px;
+}
+
+.v3-cc-btn.is-off {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v3-lyrics,
+  .v3-lyrics-text,
+  .letter-card #letter-date,
+  .letter-card #letter-salutation,
+  .letter-card #letter-body,
+  .letter-card #letter-signoff {
+    transition: none !important;
+  }
+}

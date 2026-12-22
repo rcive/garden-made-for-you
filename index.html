@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#140a1e" />
+  <meta name="description" content="A Garden Made of You — A little universe, created with love by Rifat, just for Fatema." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>A Garden Made of You — For Fatema</title>
+
+  <!-- Flower Favicon -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23180c24'/%3E%3Cpath d='M32 48 C18 40 16 20 32 12 C48 20 46 40 32 48Z' fill='%23f49abf'/%3E%3Cpath d='M32 48 C14 44 8 28 18 18 C28 24 30 34 32 48Z' fill='%23ffd8e7' opacity='0.9'/%3E%3Cpath d='M32 48 C50 44 56 28 46 18 C36 24 34 34 32 48Z' fill='%23ffd8e7' opacity='0.9'/%3E%3Ccircle cx='32' cy='34' r='4' fill='%23ffe6a8'/%3E%3C/svg%3E"
+  />
+
+  <!-- WhatsApp / Messenger Preview Card (Open Graph) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="A Garden Made of You — For Fatema" />
+  <meta property="og:description" content="A quiet little midnight garden of blooms, a bouquet, a letter, and sky wishes — made just for you." />
+  <meta property="og:url" content="https://rcive.github.io/flowersforfatema/" />
+  <meta property="og:image" content="https://rcive.github.io/flowersforfatema/og-preview.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="A Garden Made of You — For Fatema" />
+  <meta name="twitter:description" content="A quiet little midnight garden made just for you." />
+  <meta name="twitter:image" content="https://rcive.github.io/flowersforfatema/og-preview.jpg" />
+
+  <!-- English + Bangla Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Hind+Siliguri:wght@400;500;600&family=Noto+Serif+Bengali:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="v2.css?v=5" />
+  <link rel="stylesheet" href="v3.css?v=4" />
+  <link rel="stylesheet" href="v4.css?v=3" />
+  <link rel="stylesheet" href="garden3d.css?v=5" />
+</head>
+<body>
+  <!-- Fixed Atmospheric Backdrop (Stars, Petals, Dust, Tap Hearts) -->
+  <canvas id="atmosphere-canvas" aria-hidden="true"></canvas>
+
+  <!-- Cinematic Depth & Lighting Layers -->
+  <div class="ambient-vignette" aria-hidden="true"></div>
+  <div class="scene-transition-veil" id="transition-veil" aria-hidden="true"></div>
+
+  <!-- Minimal Floating HUD -->
+  <header class="hud-top" aria-label="Experience controls">
+    <div class="chapter-indicator" aria-live="polite">
+      <span class="chapter-num" id="chapter-num">01</span>
+      <span class="chapter-sep" aria-hidden="true"></span>
+      <span class="chapter-label" id="chapter-label">Prologue</span>
+    </div>
+
+    <div class="audio-control" id="audio-control">
+      <button
+        type="button"
+        class="audio-btn"
+        id="audio-toggle"
+        aria-label="Play ambient music"
+        aria-pressed="false"
+      >
+        <span class="audio-bars" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span></span>
+        </span>
+        <span class="audio-state-text" id="audio-state-text">Sound</span>
+      </button>
+
+      <button
+        type="button"
+        class="volume-expand-btn"
+        id="volume-toggle"
+        aria-label="Adjust volume"
+        aria-expanded="false"
+        aria-controls="volume-popover"
+      >
+        <svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <div class="volume-popover" id="volume-popover" role="dialog" aria-label="Music volume" hidden>
+        <label class="volume-label" for="volume-slider">
+          <span>Volume</span>
+          <span id="volume-value">38%</span>
+        </label>
+        <input
+          type="range"
+          id="volume-slider"
+          min="0"
+          max="100"
+          value="38"
+          aria-label="Ambient music volume"
+        />
+        <p class="volume-note" id="volume-note">Ambient piano pad</p>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Six-Scene Stage -->
+  <main id="stage" aria-live="off">
+
+    <!-- ============================================================
+         SCENE 01 — THE FIRST IMPRESSION (Complete)
+         ============================================================ -->
+    <section
+      class="scene scene-01 is-active"
+      id="scene-1"
+      data-scene="1"
+      data-title="Prologue"
+      aria-labelledby="scene-1-heading"
+    >
+      <div class="hero-atmosphere" aria-hidden="true">
+        <div class="hero-orb"></div>
+        <div class="hero-orb-core"></div>
+        <div class="hero-ring hero-ring--outer"></div>
+        <div class="hero-ring hero-ring--inner"></div>
+      </div>
+
+      <div class="scene-content welcome-content">
+        <p class="welcome-eyebrow reveal-item" style="--delay: 0.15s">
+          A little something for someone special
+        </p>
+
+        <div class="ornament-divider reveal-item" style="--delay: 0.3s" aria-hidden="true">
+          <span class="divider-line"></span>
+          <svg viewBox="0 0 24 24" class="divider-star">
+            <path d="M12 2.5C12.7 8.4 15.6 11.3 21.5 12C15.6 12.7 12.7 15.6 12 21.5C11.3 15.6 8.4 12.7 2.5 12C8.4 11.3 11.3 8.4 12 2.5Z" fill="currentColor" />
+          </svg>
+          <span class="divider-line"></span>
+        </div>
+
+        <h1 class="welcome-title reveal-item" id="scene-1-heading" style="--delay: 0.45s">
+          For <span class="name-accent" id="recipient-name">Fatema</span>
+        </h1>
+
+        <p class="welcome-subtitle reveal-item" style="--delay: 0.65s">
+          Some things are too beautiful to stay inside the heart.<br class="desktop-br" />
+          So I made you a little world.
+        </p>
+
+        <div class="welcome-cta-wrap reveal-item" style="--delay: 0.88s">
+          <button type="button" class="btn-primary btn-glow" id="btn-enter">
+            <span class="btn-shimmer" aria-hidden="true"></span>
+            <span class="btn-text">Open Your Surprise</span>
+            <svg viewBox="0 0 24 24" class="icon-heart" aria-hidden="true">
+              <path
+                d="M12 20.6c-.35 0-.7-.12-.98-.36C6.4 16.38 3 13.3 3 9.2 3 6.32 5.28 4 8.08 4c1.64 0 3.1.82 3.92 2.08C12.82 4.82 14.28 4 15.92 4 18.72 4 21 6.32 21 9.2c0 4.1-3.4 7.18-8.02 11.04-.28.24-.63.36-.98.36z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <p class="welcome-signature reveal-item" style="--delay: 1.12s">
+          <span class="sig-label">A garden made of you</span>
+          <span class="sig-dot" aria-hidden="true"></span>
+          <span class="sig-script" id="sender-signature">by Rifat</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SCENE 02 — THE MAGICAL FLOWER GARDEN (Complete)
+         ============================================================ -->
+    <section
+      class="scene scene-02"
+      id="scene-2"
+      data-scene="2"
+      data-title="Garden"
+      aria-labelledby="scene-2-heading"
+      aria-hidden="true"
+    >
+      <svg width="0" height="0" class="svg-defs-hidden" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="g2-stem-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#173e2d" />
+            <stop offset="50%" stop-color="#2e6f51" />
+            <stop offset="100%" stop-color="#153728" />
+          </linearGradient>
+          <linearGradient id="g2-stem-hi" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#9be0b8" stop-opacity="0.72" />
+            <stop offset="100%" stop-color="#3c8a64" stop-opacity="0.08" />
+          </linearGradient>
+          <linearGradient id="g2-leaf-left" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#5ca27b" />
+            <stop offset="52%" stop-color="#255941" />
+            <stop offset="100%" stop-color="#0f291e" />
+          </linearGradient>
+          <linearGradient id="g2-leaf-right" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#539873" />
+            <stop offset="55%" stop-color="#20503b" />
+            <stop offset="100%" stop-color="#0d241b" />
+          </linearGradient>
+          <linearGradient id="g2-calyx" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#559974" />
+            <stop offset="100%" stop-color="#1c4734" />
+          </linearGradient>
+          <radialGradient id="g2-core-pink" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#ffe8f1" stop-opacity="0.92" />
+            <stop offset="55%" stop-color="#f49abf" stop-opacity="0.38" />
+            <stop offset="100%" stop-color="#f49abf" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="g2-core-purple" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#f4e6ff" stop-opacity="0.9" />
+            <stop offset="55%" stop-color="#c9a7f5" stop-opacity="0.38" />
+            <stop offset="100%" stop-color="#c9a7f5" stop-opacity="0" />
+          </radialGradient>
+          <linearGradient id="g2-lavender-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#4e2b7a" /><stop offset="38%" stop-color="#9668cc" /><stop offset="82%" stop-color="#cfb0f6" /><stop offset="100%" stop-color="#f4ebff" /></linearGradient>
+          <linearGradient id="g2-lavender-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#3f2165" /><stop offset="48%" stop-color="#7f51b8" /><stop offset="100%" stop-color="#be99ec" /></linearGradient>
+          <linearGradient id="g2-lavender-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#2e174b" /><stop offset="60%" stop-color="#643b98" /><stop offset="100%" stop-color="#a67fda" /></linearGradient>
+          <linearGradient id="g2-rose-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#802350" /><stop offset="38%" stop-color="#cf548b" /><stop offset="82%" stop-color="#f49abf" /><stop offset="100%" stop-color="#ffe2ee" /></linearGradient>
+          <linearGradient id="g2-rose-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#691a41" /><stop offset="48%" stop-color="#b43f74" /><stop offset="100%" stop-color="#ec90b7" /></linearGradient>
+          <linearGradient id="g2-rose-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#4e1231" /><stop offset="60%" stop-color="#942d5f" /><stop offset="100%" stop-color="#d5739e" /></linearGradient>
+          <linearGradient id="g2-plum-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#4a1e5c" /><stop offset="38%" stop-color="#944ead" /><stop offset="82%" stop-color="#d39be6" /><stop offset="100%" stop-color="#f6e6fc" /></linearGradient>
+          <linearGradient id="g2-plum-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#3a164a" /><stop offset="48%" stop-color="#7c3d94" /><stop offset="100%" stop-color="#c080d6" /></linearGradient>
+          <linearGradient id="g2-plum-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#2a0f36" /><stop offset="60%" stop-color="#632b7a" /><stop offset="100%" stop-color="#a264ba" /></linearGradient>
+          <linearGradient id="g2-blush-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#8e2c5c" /><stop offset="36%" stop-color="#d86898" /><stop offset="80%" stop-color="#f9b5cf" /><stop offset="100%" stop-color="#fff0f4" /></linearGradient>
+          <linearGradient id="g2-blush-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#76224b" /><stop offset="48%" stop-color="#c25284" /><stop offset="100%" stop-color="#f6bad1" /></linearGradient>
+          <linearGradient id="g2-blush-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#5a1839" /><stop offset="58%" stop-color="#a53d6d" /><stop offset="100%" stop-color="#e597b7" /></linearGradient>
+          <linearGradient id="g2-berry-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#6e1e47" /><stop offset="38%" stop-color="#b8427b" /><stop offset="82%" stop-color="#ec8ab5" /><stop offset="100%" stop-color="#ffdce9" /></linearGradient>
+          <linearGradient id="g2-berry-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#581639" /><stop offset="48%" stop-color="#9d3065" /><stop offset="100%" stop-color="#df79a7" /></linearGradient>
+          <linearGradient id="g2-berry-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#41102a" /><stop offset="60%" stop-color="#802251" /><stop offset="100%" stop-color="#c3608f" /></linearGradient>
+          <linearGradient id="g2-orchid-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#552572" /><stop offset="38%" stop-color="#a35bc9" /><stop offset="82%" stop-color="#d8a8f4" /><stop offset="100%" stop-color="#f7e9ff" /></linearGradient>
+          <linearGradient id="g2-orchid-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#431c5b" /><stop offset="48%" stop-color="#8944b0" /><stop offset="100%" stop-color="#c58ee8" /></linearGradient>
+          <linearGradient id="g2-orchid-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#301242" /><stop offset="60%" stop-color="#6b308e" /><stop offset="100%" stop-color="#ab72d1" /></linearGradient>
+          <linearGradient id="g2-pearl-front" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#8d3661" /><stop offset="36%" stop-color="#d97aa4" /><stop offset="80%" stop-color="#fbc4d8" /><stop offset="100%" stop-color="#fff4f7" /></linearGradient>
+          <linearGradient id="g2-pearl-side" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#762b50" /><stop offset="48%" stop-color="#c2638e" /><stop offset="100%" stop-color="#f3b2ca" /></linearGradient>
+          <linearGradient id="g2-pearl-back" x1="0.5" y1="1" x2="0.5" y2="0"><stop offset="0%" stop-color="#591e3c" /><stop offset="60%" stop-color="#a24871" /><stop offset="100%" stop-color="#df93b1" /></linearGradient>
+        </defs>
+      </svg>
+
+      <div class="scene-stage-slot garden-stage" id="garden-stage" data-slot="garden">
+        <div class="garden-sky-glow" data-parallax="0.16" aria-hidden="true"></div>
+        <div class="garden-moon" data-parallax="0.22" aria-hidden="true"></div>
+        <div class="garden-hills-far" data-parallax="0.32" aria-hidden="true"></div>
+        <div class="garden-hills-mid" data-parallax="0.48" aria-hidden="true"></div>
+        <div class="garden-tulips-back" id="tulips-back" data-parallax="0.68"></div>
+        <div class="garden-ground-back" data-parallax="0.78" aria-hidden="true"></div>
+        <div class="garden-tulips-front" id="tulips-front" data-parallax="0.96"></div>
+        <div class="garden-mist" data-parallax="0.86" aria-hidden="true"></div>
+        <div class="garden-blades" id="garden-blades" data-parallax="1.12" aria-hidden="true"></div>
+        <div class="garden-fireflies" id="garden-fireflies" data-parallax="0.56" aria-hidden="true"></div>
+      </div>
+
+      <div class="scene-content garden-header-copy">
+        <p class="scene-kicker garden-kicker reveal-item" style="--delay: 0.14s">
+          Midnight Garden
+        </p>
+        <h2 class="garden-heading reveal-item" id="scene-2-heading" style="--delay: 0.3s">
+          Some flowers bloom in gardens.<br class="desktop-br" />
+          Some bloom in moments.
+        </h2>
+        <p class="garden-subcopy reveal-item" style="--delay: 0.48s">
+          এই বাগানটা তোমার জন্য <span id="scene-2-recipient">সোনাপাখি</span>.
+        </p>
+      </div>
+
+      <div class="scene-content garden-footer-nav">
+        <p class="garden-whisper reveal-item" style="--delay: 1.3s">
+          Tap any tulip to wake its glow
+        </p>
+        <div class="scene-nav-row reveal-item" style="--delay: 0.8s">
+          <button type="button" class="btn-ghost garden-btn-back" data-go-scene="1" aria-label="Go back to welcome">
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M19 12H5m6-6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Back</span>
+          </button>
+          <button type="button" class="btn-primary btn-glow garden-btn-next" data-go-scene="3">
+            <span class="btn-shimmer" aria-hidden="true"></span>
+            <span class="btn-text">তোমার জন্য এক গুচ্ছ ফুল</span>
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SCENE 03 — THE 3D MULTI-COLOR BOUQUET (Old SVG removed)
+         ============================================================ -->
+    <section
+      class="scene scene-03"
+      id="scene-3"
+      data-scene="3"
+      data-title="Bouquet"
+      aria-labelledby="scene-3-heading"
+      aria-hidden="true"
+    >
+      <!-- Upper Poetic Heading -->
+      <div class="scene-content bouquet-header-copy">
+        <p class="scene-kicker bouquet-kicker reveal-item" style="--delay: 0.12s">
+          শুধু তোমার জন্য
+        </p>
+        <h2 class="bouquet-heading reveal-item" id="scene-3-heading" style="--delay: 0.28s">
+          যদি পারতাম তাহলে আমি নিজেই তোমার জন্য<br class="desktop-br" />
+          এই ফুলগুলো নিয়ে আসতাম।
+        </h2>
+        <p class="bouquet-subcopy reveal-item" style="--delay: 0.46s">
+          But until then, here's a little bouquet made especially for you.
+        </p>
+      </div>
+
+      <!-- Scene Navigation -->
+      <div class="scene-content bouquet-footer-nav">
+        <div class="scene-nav-row reveal-item" style="--delay: 0.8s">
+          <button type="button" class="btn-ghost bouquet-btn-back" data-go-scene="2" aria-label="Go back to garden">
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M19 12H5m6-6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Back</span>
+          </button>
+          <button type="button" class="btn-primary btn-glow bouquet-btn-next" data-go-scene="4">
+            <span class="btn-shimmer" aria-hidden="true"></span>
+            <span class="btn-text">There's Something More...</span>
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SCENE 04 — THE 3D LOVE LETTER (Complete)
+         ============================================================ -->
+    <section
+      class="scene scene-04"
+      id="scene-4"
+      data-scene="4"
+      data-title="Letter"
+      aria-labelledby="scene-4-heading"
+      aria-hidden="true"
+    >
+      <div class="scene-stage-slot envelope-stage" id="envelope-stage" data-slot="envelope" aria-hidden="true">
+        <div class="envelope-glow"></div>
+        <div class="envelope-motes" id="envelope-motes"></div>
+      </div>
+
+      <div class="scene-content letter-header-copy">
+        <p class="scene-kicker letter-kicker reveal-item" style="--delay: 0.12s">
+          Just for you
+        </p>
+        <h2 class="letter-heading reveal-item" id="scene-4-heading" style="--delay: 0.26s">
+          A Letter From Rifat
+        </h2>
+        <p class="letter-subcopy reveal-item" id="scene-4-subcopy" style="--delay: 0.42s">
+          Some feelings are easier to write than to say.
+        </p>
+      </div>
+
+      <div class="letter-showcase" id="letter-showcase">
+        <div class="envelope-wrap" id="envelope-wrap">
+          <div class="envelope-shadow" aria-hidden="true"></div>
+          <div class="envelope-float">
+            <div class="envelope-3d" id="envelope-3d">
+              <div class="env-back" aria-hidden="true">
+                <div class="env-inner-lining"></div>
+              </div>
+
+              <div class="env-letter-peek" aria-hidden="true">
+                <div class="env-peek-border">
+                  <span class="env-peek-to" id="env-peek-to">For Fatema</span>
+                  <span class="env-peek-line"></span>
+                  <span class="env-peek-line env-peek-line--short"></span>
+                  <span class="env-peek-line env-peek-line--mid"></span>
+                </div>
+              </div>
+
+              <div class="env-pocket" aria-hidden="true">
+                <div class="env-flap-side env-flap-left"></div>
+                <div class="env-flap-side env-flap-right"></div>
+                <div class="env-flap-bottom"></div>
+                <svg class="env-seams" viewBox="0 0 300 200" preserveAspectRatio="none">
+                  <path d="M0 0 L150 106 L300 0" fill="none" stroke="rgba(230, 184, 162, 0.34)" stroke-width="1" />
+                  <path d="M0 200 L150 96 L300 200" fill="none" stroke="rgba(255, 244, 248, 0.42)" stroke-width="1.2" />
+                </svg>
+              </div>
+
+              <div class="env-flap" id="env-flap" aria-hidden="true">
+                <div class="env-flap-face env-flap-outer">
+                  <svg class="env-flap-trim" viewBox="0 0 300 116" preserveAspectRatio="none">
+                    <path d="M8 2 L150 108 L292 2" fill="none" stroke="rgba(230, 184, 162, 0.56)" stroke-width="1.3" />
+                  </svg>
+                </div>
+                <div class="env-flap-face env-flap-inner"></div>
+              </div>
+
+              <button
+                type="button"
+                class="wax-seal-btn"
+                id="wax-seal-btn"
+                aria-label="Tap the wax seal to open your letter"
+              >
+                <span class="seal-pulse-ring" aria-hidden="true"></span>
+
+                <span class="seal-half seal-half--left" aria-hidden="true">
+                  <span class="seal-disc">
+                    <span class="seal-rim">
+                      <svg viewBox="0 0 36 36" class="seal-emblem">
+                        <path d="M18 28.4c-.4 0-.8-.14-1.12-.4C11.4 23.4 7.5 19.8 7.5 15c0-3.4 2.7-6.1 6-6.1 1.9 0 3.6.95 4.5 2.4.9-1.45 2.6-2.4 4.5-2.4 3.3 0 6 2.7 6 6.1 0 4.8-3.9 8.4-9.38 13-.32.26-.72.4-1.12.4z" fill="currentColor" />
+                      </svg>
+                    </span>
+                  </span>
+                </span>
+
+                <span class="seal-half seal-half--right" aria-hidden="true">
+                  <span class="seal-disc">
+                    <span class="seal-rim">
+                      <svg viewBox="0 0 36 36" class="seal-emblem">
+                        <path d="M18 28.4c-.4 0-.8-.14-1.12-.4C11.4 23.4 7.5 19.8 7.5 15c0-3.4 2.7-6.1 6-6.1 1.9 0 3.6.95 4.5 2.4.9-1.45 2.6-2.4 4.5-2.4 3.3 0 6 2.7 6 6.1 0 4.8-3.9 8.4-9.38 13-.32.26-.72.4-1.12.4z" fill="currentColor" />
+                      </svg>
+                    </span>
+                  </span>
+                </span>
+
+                <svg class="seal-crack-line" viewBox="0 0 80 80" aria-hidden="true">
+                  <path d="M42 4 L37 26 L44 46 L38 76" fill="none" stroke="#fff4e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <article class="letter-card" id="letter-card" aria-label="A letter from Rifat to Fatema" aria-hidden="true">
+          <div class="letter-corner letter-corner--tl" aria-hidden="true"></div>
+          <div class="letter-corner letter-corner--tr" aria-hidden="true"></div>
+          <div class="letter-corner letter-corner--bl" aria-hidden="true"></div>
+          <div class="letter-corner letter-corner--br" aria-hidden="true"></div>
+
+          <div class="letter-card-header">
+            <div class="letter-meta">
+              <svg viewBox="0 0 24 24" class="letter-sprig" aria-hidden="true">
+                <path d="M12 20c0-5 2-9 5-12-3 1-5 3-5 6 0-3-2-5-5-6 3 3 5 7 5 12z" fill="currentColor" opacity="0.72" />
+                <circle cx="12" cy="6" r="2.2" fill="currentColor" />
+              </svg>
+              <span class="letter-date" id="letter-date">Written just for you</span>
+            </div>
+            <button type="button" class="letter-mini-btn" id="btn-skip-typing" aria-label="Show full letter instantly">
+              Skip
+            </button>
+          </div>
+
+          <div class="letter-body-scroll" id="letter-body-scroll">
+            <p class="letter-salutation" id="letter-salutation">Dear Fatema,</p>
+            <div class="letter-body" id="letter-body" aria-live="polite"></div>
+            <div class="letter-signoff" id="letter-signoff">
+              <p class="letter-closing" id="letter-closing">Always cheering for you,</p>
+              <div class="letter-sig-row">
+                <span class="letter-signature" id="letter-signature">Rifat</span>
+                <svg viewBox="0 0 24 24" class="letter-stamp-heart" aria-hidden="true">
+                  <path d="M12 20.6c-.35 0-.7-.12-.98-.36C6.4 16.38 3 13.3 3 9.2 3 6.32 5.28 4 8.08 4c1.64 0 3.1.82 3.92 2.08C12.82 4.82 14.28 4 15.92 4 18.72 4 21 6.32 21 9.2c0 4.1-3.4 7.18-8.02 11.04-.28.24-.63.36-.98.36z" fill="currentColor" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <div class="letter-card-footer">
+            <button type="button" class="letter-fold-btn" id="btn-fold-letter">
+              <svg viewBox="0 0 24 24" class="icon-fold" aria-hidden="true">
+                <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="M3 8l9 5.5L21 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+              </svg>
+              <span>Fold into envelope</span>
+            </button>
+          </div>
+        </article>
+      </div>
+
+      <div class="scene-content letter-footer-nav">
+        <p class="letter-whisper reveal-item" id="letter-whisper" style="--delay: 0.75s" aria-live="polite">
+          Tap the wax seal to break it open
+        </p>
+        <div class="scene-nav-row reveal-item" style="--delay: 0.62s">
+          <button type="button" class="btn-ghost letter-btn-back" data-go-scene="3" aria-label="Go back to bouquet">
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M19 12H5m6-6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Back</span>
+          </button>
+          <button type="button" class="btn-primary btn-glow letter-btn-next" data-go-scene="5">
+            <span class="btn-shimmer" aria-hidden="true"></span>
+            <span class="btn-text">Keep Going</span>
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SCENE 05 — FLOATING GLASS MEMORY ORBS (Complete)
+         ============================================================ -->
+    <section
+      class="scene scene-05"
+      id="scene-5"
+      data-scene="5"
+      data-title="Memories"
+      aria-labelledby="scene-5-heading"
+      aria-hidden="true"
+    >
+      <div class="scene-stage-slot orbs-stage" id="orbs-stage" data-slot="orbs" aria-hidden="true">
+        <div class="orbs-nebula"></div>
+        <div class="orbs-motes" id="orbs-motes"></div>
+      </div>
+
+      <div class="scene-content orbs-header-copy">
+        <p class="scene-kicker orbs-kicker reveal-item" style="--delay: 0.12s">
+          Floating Memories
+        </p>
+        <h2 class="orbs-heading reveal-item" id="scene-5-heading" style="--delay: 0.24s">
+          Little Constellations
+        </h2>
+        <p class="orbs-subcopy reveal-item" style="--delay: 0.38s">
+          Seven quiet things I keep tucked away for you.
+        </p>
+        <div class="orbs-counter reveal-item" id="orbs-counter" style="--delay: 0.5s" aria-live="polite">
+          <span class="orbs-counter-dot" aria-hidden="true"></span>
+          <span id="orbs-counter-text">0 of 7 revealed</span>
+        </div>
+      </div>
+
+      <div class="orbs-field" id="orbs-field">
+        <svg
+          class="orbs-constellation"
+          id="orbs-constellation"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        ></svg>
+        <div class="orbs-layer" id="orbs-layer"></div>
+      </div>
+
+      <div class="scene-content orbs-footer-nav">
+        <p class="orbs-whisper reveal-item" id="orbs-whisper" style="--delay: 0.68s" aria-live="polite">
+          Tap any glowing orb to open it
+        </p>
+        <div class="scene-nav-row reveal-item" style="--delay: 0.58s">
+          <button type="button" class="btn-ghost orbs-btn-back" data-go-scene="4" aria-label="Go back to letter">
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M19 12H5m6-6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Back</span>
+          </button>
+          <button type="button" class="btn-primary btn-glow orbs-btn-next" data-go-scene="6">
+            <span class="btn-shimmer" aria-hidden="true"></span>
+            <span class="btn-text">One Last Thing</span>
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         SCENE 06 — GRAND FINALE, WISH LANTERNS & REPLAY (Complete)
+         ============================================================ -->
+    <section
+      class="scene scene-06"
+      id="scene-6"
+      data-scene="6"
+      data-title="Always"
+      aria-labelledby="scene-6-heading"
+      aria-hidden="true"
+    >
+      <div class="scene-stage-slot finale-stage" id="finale-stage" data-slot="finale" aria-hidden="true">
+        <div class="finale-aurora"></div>
+        <div class="finale-shooting-stars" id="finale-shooting-stars"></div>
+        <div class="finale-embers" id="finale-embers"></div>
+        <div class="finale-lanterns" id="finale-lanterns"></div>
+      </div>
+
+      <div class="scene-content finale-content">
+        <div class="finale-crest reveal-item" id="finale-crest" style="--delay: 0.08s" aria-hidden="true">
+          <svg viewBox="0 0 120 120" class="finale-crest-svg">
+            <defs>
+              <radialGradient id="fn-core-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#fff8f0" stop-opacity="0.95" />
+                <stop offset="46%" stop-color="#f49abf" stop-opacity="0.45" />
+                <stop offset="100%" stop-color="#f49abf" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="fn-ring-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#ffe8d4" stop-opacity="0.85" />
+                <stop offset="50%" stop-color="#f49abf" stop-opacity="0.4" />
+                <stop offset="100%" stop-color="#c9a7f5" stop-opacity="0.75" />
+              </linearGradient>
+            </defs>
+            <circle cx="60" cy="60" r="46" fill="url(#fn-core-glow)" class="finale-crest-glow" />
+            <g class="finale-crest-orbit">
+              <circle cx="60" cy="60" r="44" fill="none" stroke="url(#fn-ring-grad)" stroke-width="0.9" stroke-dasharray="3 6" />
+              <circle cx="60" cy="16" r="2.2" fill="#fff2e6" />
+              <circle cx="104" cy="60" r="1.8" fill="#f49abf" />
+              <circle cx="60" cy="104" r="2" fill="#d8beff" />
+            </g>
+            <g class="finale-crest-lotus" transform="translate(60 60)">
+              <path d="M0 10 C-14 -2 -16 -20 0 -30 C16 -20 14 -2 0 10 Z" fill="rgba(255,232,241,0.88)" />
+              <path d="M0 10 C-16 -2 -26 -14 -22 -24 C-10 -20 -2 -8 0 10 Z" fill="rgba(244,154,191,0.72)" />
+              <path d="M0 10 C16 -2 26 -14 22 -24 C10 -20 2 -8 0 10 Z" fill="rgba(244,154,191,0.72)" />
+              <path d="M0 12 C-22 10 -34 -2 -30 -14 C-16 -10 -4 -2 0 12 Z" fill="rgba(201,167,245,0.6)" />
+              <path d="M0 12 C22 10 34 -2 30 -14 C16 -10 4 -2 0 12 Z" fill="rgba(201,167,245,0.6)" />
+              <circle cx="0" cy="-2" r="4" fill="#ffe29e" />
+            </g>
+          </svg>
+        </div>
+
+        <p class="scene-kicker finale-kicker reveal-item" style="--delay: 0.16s">
+          Chapter 06 · Always
+        </p>
+
+        <h2 class="finale-heading reveal-item" id="scene-6-heading" style="--delay: 0.28s">
+          তুই নিজেই একটা <span class="finale-recipient" id="finale-recipient">ফুল</span>
+        </h2>
+
+        <p class="finale-subcopy reveal-item" style="--delay: 0.4s">
+          বাস্তব ফুল একসময় ঝরে যাবে কিন্তু তোমাকে দেওয়া এই ছোট্ট ফুলের দুনিয়া কখনো ঝরে যাবে না।
+        </p>
+
+        <div class="finale-wish-card reveal-item" style="--delay: 0.52s">
+          <p class="finale-wish-label">Release a quiet wish into the sky</p>
+          <form class="finale-wish-form" id="finale-wish-form" novalidate>
+            <label for="finale-wish-input" class="sr-only">Write a wish to release into the sky</label>
+            <input
+              type="text"
+              id="finale-wish-input"
+              class="finale-wish-input"
+              maxlength="120"
+              autocomplete="off"
+              placeholder="Write a little wish for yourself..."
+            />
+            <button type="submit" class="finale-wish-btn" id="btn-release-wish">
+              <span>Release</span>
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path d="M12 19V5m-6 6l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </form>
+
+          <div class="finale-chips" role="group" aria-label="Quick wish suggestions">
+            <button type="button" class="finale-chip" data-wish="Endless smiles">Endless smiles</button>
+            <button type="button" class="finale-chip" data-wish="Always Happy">Always Happy</button>
+            <button type="button" class="finale-chip" data-wish="We don't Forget Each Other">We don't Forget Each Other</button>
+            <button type="button" class="finale-chip" data-wish="Answered prayers">Answered prayers</button>
+          </div>
+
+          <p class="finale-wish-status" id="finale-wish-status" aria-live="polite">
+            ইচ্ছা গুলা এইখানে লিখে আকাশে উড়াতে পারবে।
+          </p>
+        </div>
+
+        <p class="finale-signoff reveal-item" style="--delay: 0.62s">
+          Always cheering for you — <span class="finale-sender" id="finale-sender">Rifat</span>
+        </p>
+
+        <div class="scene-nav-row finale-actions reveal-item" style="--delay: 0.72s">
+          <button type="button" class="btn-ghost finale-btn-back" data-go-scene="5" aria-label="Go back to memories">
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M19 12H5m6-6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Back</span>
+          </button>
+
+          <button type="button" class="btn-ghost finale-btn-bloom" id="btn-finale-bloom">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor" opacity="0.9" />
+            </svg>
+            <span>Shower Petals</span>
+          </button>
+
+          <button type="button" class="btn-primary btn-glow finale-btn-replay" data-action="replay">
+            <span class="btn-shimmer" aria-hidden="true"></span>
+            <span class="btn-text">Replay</span>
+            <svg viewBox="0 0 24 24" class="icon-arrow" aria-hidden="true">
+              <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <p class="finale-keepsake reveal-item" style="--delay: 0.82s">
+          A garden that never wilts · Made just for you Fatema Babyy
+        </p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Bottom Scene Progress Indicator -->
+  <nav class="progress-nav" id="progress-nav" aria-label="Scene navigation">
+    <button type="button" class="progress-dot is-active" data-go-scene="1" aria-label="Scene 1: Prologue" aria-current="step">
+      <span class="dot-core"></span>
+    </button>
+    <button type="button" class="progress-dot" data-go-scene="2" aria-label="Scene 2: Garden">
+      <span class="dot-core"></span>
+    </button>
+    <button type="button" class="progress-dot" data-go-scene="3" aria-label="Scene 3: Bouquet">
+      <span class="dot-core"></span>
+    </button>
+    <button type="button" class="progress-dot" data-go-scene="4" aria-label="Scene 4: Letter">
+      <span class="dot-core"></span>
+    </button>
+    <button type="button" class="progress-dot" data-go-scene="5" aria-label="Scene 5: Memories">
+      <span class="dot-core"></span>
+    </button>
+    <button type="button" class="progress-dot" data-go-scene="6" aria-label="Scene 6: Finale">
+      <span class="dot-core"></span>
+    </button>
+  </nav>
+
+  <!-- Hidden Netlify Form so Scene 06 wishes reach your Netlify dashboard -->
+  <form name="garden-wishes" data-netlify="true" netlify-honeypot="bot-field" hidden>
+    <input type="text" name="bot-field" />
+    <input type="text" name="wish" />
+    <input type="text" name="mood" />
+    <input type="text" name="sent_at" />
+  </form>
+
+  <script src="script.js?v=7"></script>
+  <script src="v2.js?v=2"></script>
+  <script src="v3.js?v=5"></script>
+  <script src="v4.js?v=3"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="gardenTextures.js?v=1"></script>
+  <script src="gardenShaders.js?v=1"></script>
+  <script src="gardenAssets.js?v=1"></script>
+  <script src="garden3d.js?v=8"></script>
+  <script>
+    /* Ensure Garden3D scene jumps match #progress-nav [data-go-scene] */
+    (function () {
+      if (!window.Garden3D) return;
+      var origGo = window.Garden3D.goScene;
+      window.Garden3D.goScene = function (sceneNum) {
+        if (window.Garden3D.isExploring && window.Garden3D.isExploring()) {
+          window.Garden3D.setExploring(false);
+        }
+        var sm = window.SceneManager;
+        if (sm && (typeof sm.goTo === "function" || typeof sm.go === "function" || typeof sm.setScene === "function")) {
+          origGo(sceneNum);
+          return;
+        }
+        var dot = document.querySelector('#progress-nav [data-go-scene="' + sceneNum + '"], [data-go-scene="' + sceneNum + '"]');
+        if (dot) {
+          dot.click();
+          return;
+        }
+        origGo(sceneNum);
+      };
+    })();
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" crossorigin="anonymous"></script>
+  <script>window.GARDEN_CHARACTER_GLB = "assets/fatema.glb";</script>
+  <script src="character3d.js?v=4"></script>
+  <script src="interactions3d.js?v=4"></script>
+  <script src="bouquet3d.js?v=5"></script>
+  <script>
+  /* স্ক্রিনে ডানে-বামে সোয়াইপ করলে যেন অন্য পেজ/সিনে না যায় (শুধু বাটন ক্লিক কাজ করবে) */
+  (function () {
+    function stopBubble(e) {
+      e.stopPropagation();
+    }
+
+    function lockCanvas() {
+      var c = document.getElementById("g3d-canvas");
+      if (!c || c.dataset.swipeLocked) return;
+      c.dataset.swipeLocked = "1";
+      ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove", "pointerup"].forEach(function (evName) {
+        c.addEventListener(evName, stopBubble, { passive: true });
+      });
+    }
+
+    document.querySelectorAll("#scene-2, .scene").forEach(function (el) {
+      ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(function (evName) {
+        el.addEventListener(evName, stopBubble, { passive: true });
+      });
+    });
+
+    var s2 = document.getElementById("scene-2");
+    if (s2) {
+      ["pointerdown", "pointermove", "pointerup"].forEach(function (evName) {
+        s2.addEventListener(evName, function (e) {
+          if (!e.target || !e.target.closest || !e.target.closest("button, a, input, select, textarea, .g3d-ui")) {
+            e.stopPropagation();
+          }
+        }, { passive: true });
+      });
+    }
+
+    lockCanvas();
+    var stage = document.getElementById("garden-stage");
+    if (stage) {
+      new MutationObserver(lockCanvas).observe(stage, { childList: true });
+    }
+  })();
+</script>
+</body>
+</html>

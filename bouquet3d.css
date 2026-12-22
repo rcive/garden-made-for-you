@@ -1,0 +1,183 @@
+/* ==========================================================================
+   3D MULTI-COLOR BOUQUET — bouquet3d.css
+   Premium interactive WebGL Three.js bouquet overlay for Scene 03
+   ========================================================================== */
+
+#b3d-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.b3d-active #b3d-canvas {
+  opacity: 1;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+body.b3d-active #b3d-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+/* Hide legacy 2D bouquet stage while 3D bouquet is active */
+body.b3d-active #scene-3 .bouquet-stage,
+body.b3d-active #scene-3 .bouquet-showcase,
+body.b3d-active #scene-3 .bouquet-whisper {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* Keep Scene 03 header & footer nav crisp above/below the 3D bouquet */
+body.b3d-active #scene-3 .bouquet-header-copy {
+  position: relative;
+  z-index: 12;
+  pointer-events: none;
+  text-shadow: 0 4px 24px rgba(10, 4, 18, 0.85);
+}
+
+body.b3d-active #scene-3 .bouquet-footer-nav {
+  position: relative;
+  z-index: 12;
+  pointer-events: auto;
+}
+
+/* Floating 3D Controls HUD */
+.b3d-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+
+body.b3d-active .b3d-ui {
+  opacity: 1;
+  visibility: visible;
+}
+
+.b3d-pill {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: clamp(78px, 12.5vh, 114px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: rgba(24, 12, 36, 0.72);
+  border: 1px solid rgba(255, 224, 238, 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(6, 2, 12, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.b3d-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 244, 249, 0.86);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.22s ease, color 0.22s ease, transform 0.18s ease;
+  white-space: nowrap;
+}
+
+.b3d-btn:hover {
+  background: rgba(244, 154, 191, 0.18);
+  color: #fff;
+}
+
+.b3d-btn.is-on {
+  background: linear-gradient(135deg, rgba(244, 154, 191, 0.34), rgba(201, 167, 245, 0.28));
+  color: #fff6fa;
+  box-shadow: inset 0 0 0 1px rgba(255, 216, 231, 0.35);
+}
+
+.b3d-btn:active {
+  transform: scale(0.95);
+}
+
+.b3d-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 224, 238, 0.16);
+}
+
+.b3d-hint {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(122px, 18.5vh, 162px);
+  transform: translateX(-50%);
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-style: italic;
+  font-size: clamp(13px, 1.9vw, 15.5px);
+  color: rgba(255, 232, 242, 0.72);
+  text-shadow: 0 2px 12px rgba(10, 4, 18, 0.85);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+.b3d-hint.is-faded {
+  opacity: 0;
+}
+
+/* Flower Inspector Toast */
+.b3d-toast {
+  position: fixed;
+  left: 50%;
+  top: clamp(74px, 11vh, 108px);
+  transform: translateX(-50%) translateY(-8px);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(28, 13, 42, 0.82);
+  border: 1px solid rgba(255, 214, 232, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffeaf3;
+  font-family: "Hind Siliguri", "Plus Jakarta Sans", sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 26px rgba(6, 2, 12, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+  white-space: nowrap;
+}
+
+.b3d-toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (max-width: 520px) {
+  .b3d-pill {
+    gap: 3px;
+    padding: 5px 6px;
+    max-width: calc(100vw - 20px);
+    overflow-x: auto;
+  }
+  .b3d-btn {
+    font-size: 10.5px;
+    padding: 5px 8px;
+  }
+}

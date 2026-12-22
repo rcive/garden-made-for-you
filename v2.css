@@ -1,0 +1,617 @@
+/* ==========================================================================
+   A GARDEN MADE OF YOU — V2 UPGRADE STEP 1 (v2.css) — FINAL
+   Sky Moods · Rain/Golden Overlays · Spinning Vinyl Player · Chapter Toast
+   ========================================================================== */
+
+:root {
+  --v2-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --v2-safe-top: var(--safe-top, env(safe-area-inset-top, 0px));
+  --v2-safe-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+  --v2-safe-left: var(--safe-left, env(safe-area-inset-left, 0px));
+  --v2-safe-right: var(--safe-right, env(safe-area-inset-right, 0px));
+  --v2-accent: #f49abf;
+  --v2-accent-2: #c9a7f5;
+  --v2-glow: rgba(244, 154, 191, 0.42);
+}
+
+body[data-v2-mood="rain"] {
+  --v2-accent: #9fd0f7;
+  --v2-accent-2: #b9b8ff;
+  --v2-glow: rgba(142, 194, 245, 0.42);
+}
+
+body[data-v2-mood="golden"] {
+  --v2-accent: #ffd08d;
+  --v2-accent-2: #f7a29b;
+  --v2-glow: rgba(255, 196, 128, 0.46);
+}
+
+/* --------------------------------------------------------------------------
+   Mood Lighting Overlay (Non-blocking subtle light washes)
+   -------------------------------------------------------------------------- */
+
+.v2-mood-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.v2-mood-wash {
+  position: absolute;
+  inset: -6%;
+  opacity: 0;
+  transition: opacity 0.9s var(--v2-ease);
+  will-change: opacity;
+}
+
+.v2-mood-wash--midnight {
+  background:
+    radial-gradient(ellipse 64% 40% at 50% -4%, rgba(244, 154, 191, 0.19) 0%, transparent 72%),
+    radial-gradient(ellipse 46% 36% at 86% 24%, rgba(196, 158, 245, 0.17) 0%, transparent 74%);
+}
+
+.v2-mood-wash--rain {
+  background:
+    linear-gradient(180deg, rgba(16, 30, 56, 0.46) 0%, rgba(28, 44, 72, 0.24) 55%, rgba(14, 22, 42, 0.36) 100%),
+    radial-gradient(ellipse 70% 45% at 22% 10%, rgba(148, 198, 248, 0.16) 0%, transparent 72%);
+}
+
+.v2-mood-wash--golden {
+  background:
+    radial-gradient(ellipse 74% 58% at 88% 8%, rgba(255, 206, 134, 0.31) 0%, rgba(247, 150, 128, 0.17) 48%, transparent 78%),
+    radial-gradient(ellipse 56% 40% at 14% 88%, rgba(245, 168, 146, 0.19) 0%, transparent 74%),
+    linear-gradient(135deg, rgba(255, 196, 142, 0.11) 0%, rgba(120, 48, 66, 0.14) 100%);
+}
+
+body[data-v2-mood="midnight"] .v2-mood-wash--midnight { opacity: 1; }
+body[data-v2-mood="rain"] .v2-mood-wash--rain { opacity: 1; }
+body[data-v2-mood="golden"] .v2-mood-wash--golden { opacity: 1; }
+
+/* --------------------------------------------------------------------------
+   FX Canvas (Fairy-Dust Trail, Rain Streaks, Golden Bokeh)
+   -------------------------------------------------------------------------- */
+
+.v2-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 40;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   Chapter Peek Toast (Top-Center, clear of mobile top HUD)
+   -------------------------------------------------------------------------- */
+
+.v2-toast {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 65;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: rgba(255, 245, 238, 0.94);
+  background: rgba(18, 10, 28, 0.72);
+  border: 1px solid rgba(255, 224, 236, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, -10px, 0) scale(0.96);
+  transition: opacity 0.38s var(--v2-ease), transform 0.38s var(--v2-ease);
+}
+
+.v2-toast.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+/* --------------------------------------------------------------------------
+   Mood Switcher Pill (Bottom-Left)
+   -------------------------------------------------------------------------- */
+
+.v2-mood-pill {
+  position: fixed;
+  bottom: calc(12px + var(--v2-safe-bottom));
+  left: calc(12px + var(--v2-safe-left));
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(18, 10, 28, 0.64);
+  border: 1px solid rgba(255, 228, 238, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 252, 0.12),
+    0 10px 28px rgba(6, 2, 14, 0.42);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: opacity 0.3s ease, border-color 0.4s ease;
+}
+
+.v2-mood-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 236, 242, 0.66);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.25s ease, background-color 0.25s ease, transform 0.22s var(--v2-ease), border-color 0.25s ease, box-shadow 0.3s ease;
+}
+
+.v2-mood-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-mood-btn:hover {
+  color: #fff8f4;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.v2-mood-btn:active {
+  transform: scale(0.9);
+}
+
+.v2-mood-btn.is-active {
+  color: #1c1022;
+  background: linear-gradient(135deg, #fff4e8 0%, var(--v2-accent) 100%);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 14px var(--v2-glow);
+}
+
+.v2-mood-btn:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Spinning Vinyl Mini Player (Bottom-Right, aligned with mood pill)
+   Note: If hosting on Netlify free tier with badge, change 12px->58px & 68px->114px
+   -------------------------------------------------------------------------- */
+
+.v2-vinyl-dock {
+  position: fixed;
+  bottom: calc(12px + var(--v2-safe-bottom));
+  right: calc(12px + var(--v2-safe-right));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.v2-vinyl-trigger {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(18, 10, 28, 0.68);
+  box-shadow:
+    0 8px 24px rgba(4, 1, 10, 0.52),
+    0 0 0 1px rgba(255, 228, 238, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.25s var(--v2-ease), box-shadow 0.35s ease;
+}
+
+.v2-vinyl-trigger:hover {
+  transform: scale(1.06);
+  box-shadow:
+    0 10px 28px rgba(4, 1, 10, 0.6),
+    0 0 18px var(--v2-glow);
+}
+
+.v2-vinyl-trigger:active {
+  transform: scale(0.94);
+}
+
+.v2-vinyl-trigger:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 2px;
+}
+
+.v2-ring-svg {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.v2-ring-track {
+  fill: none;
+  stroke: rgba(255, 232, 240, 0.14);
+  stroke-width: 2;
+}
+
+.v2-ring-fill {
+  fill: none;
+  stroke: var(--v2-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 131.95;
+  stroke-dashoffset: 131.95;
+  transition: stroke-dashoffset 0.3s linear, stroke 0.4s ease;
+}
+
+.v2-disc {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at center, #140f1c 0px, #140f1c 2px, #251b32 3px, #140f1c 4px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: v2Spin 4.4s linear infinite;
+  animation-play-state: paused;
+}
+
+.v2-vinyl-dock.is-playing .v2-disc {
+  animation-play-state: running;
+}
+
+.v2-disc::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 35deg, transparent 0deg, rgba(255, 255, 255, 0.14) 30deg, transparent 70deg, transparent 200deg, rgba(255, 255, 255, 0.1) 235deg, transparent 275deg);
+}
+
+.v2-disc-label {
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #fff0e4 0%, var(--v2-accent) 72%, #8e4c70 100%);
+  box-shadow: 0 0 6px var(--v2-glow);
+}
+
+.v2-disc-label::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #1a0f24;
+}
+
+@keyframes v2Spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Expanded Now Playing Popover Card */
+
+.v2-player-card {
+  position: fixed;
+  bottom: calc(68px + var(--v2-safe-bottom));
+  right: calc(12px + var(--v2-safe-right));
+  width: min(276px, calc(100vw - 24px));
+  padding: 13px 14px 12px;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse 90% 65% at 0% 0%, var(--v2-glow) 0%, transparent 65%),
+    rgba(19, 11, 29, 0.84);
+  border: 1px solid rgba(255, 228, 238, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 252, 0.16),
+    0 20px 48px rgba(4, 1, 12, 0.56);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #fff6f2;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 10px, 0) scale(0.95);
+  transform-origin: bottom right;
+  transition: opacity 0.28s var(--v2-ease), transform 0.28s var(--v2-ease), visibility 0.28s;
+}
+
+.v2-vinyl-dock.is-open .v2-player-card {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.v2-card-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.v2-card-disc {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.v2-card-disc .v2-disc {
+  width: 44px;
+  height: 44px;
+}
+
+.v2-card-disc .v2-disc-label {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-card-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v2-card-title {
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #fff6f2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-card-artist {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  color: rgba(255, 224, 232, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.v2-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.v2-eq span {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--v2-accent);
+  transform-origin: bottom;
+  transform: scaleY(0.28);
+  animation: v2Eq 0.95s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+.v2-eq span:nth-child(2) { animation-delay: -0.32s; animation-duration: 0.78s; }
+.v2-eq span:nth-child(3) { animation-delay: -0.6s; animation-duration: 1.08s; }
+
+.v2-vinyl-dock.is-playing .v2-eq span {
+  animation-play-state: running;
+}
+
+@keyframes v2Eq {
+  0%, 100% { transform: scaleY(0.26); }
+  50% { transform: scaleY(1); }
+}
+
+.v2-seek-wrap {
+  margin-top: 12px;
+}
+
+.v2-seek-wrap[hidden] {
+  display: none;
+}
+
+.v2-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(
+    90deg,
+    var(--v2-accent) 0%,
+    var(--v2-accent) var(--v2-prog, 0%),
+    rgba(255, 232, 240, 0.18) var(--v2-prog, 0%),
+    rgba(255, 232, 240, 0.18) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.v2-seek:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 4px;
+}
+
+.v2-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff7f2;
+  border: 1.5px solid var(--v2-accent);
+  box-shadow: 0 0 8px var(--v2-glow);
+}
+
+.v2-seek::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff7f2;
+  border: 1.5px solid var(--v2-accent);
+  box-shadow: 0 0 8px var(--v2-glow);
+}
+
+.v2-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  color: rgba(255, 226, 234, 0.65);
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-card-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.v2-play-btn {
+  flex: 1 1 auto;
+  min-width: 72px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: none;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #211020;
+  background: linear-gradient(135deg, #fff2e6 0%, var(--v2-accent) 100%);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.v2-play-btn:hover {
+  filter: brightness(1.05);
+}
+
+.v2-play-btn:active {
+  transform: scale(0.96);
+}
+
+.v2-play-btn:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 2px;
+}
+
+.v2-rain-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 214, 248, 0.34);
+  background: rgba(138, 190, 240, 0.12);
+  color: rgba(226, 242, 255, 0.92);
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
+}
+
+.v2-rain-btn:hover {
+  background: rgba(138, 190, 240, 0.22);
+  border-color: rgba(176, 214, 248, 0.56);
+}
+
+.v2-rain-btn:active {
+  transform: scale(0.95);
+}
+
+.v2-rain-btn:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 2px;
+}
+
+.v2-rain-btn[hidden] {
+  display: none;
+}
+
+.v2-rain-btn.is-muted {
+  opacity: 0.55;
+}
+
+/* Hide subtle docks gracefully when modals, 3D overlays, or return pill are open */
+body:has(.memory-modal.is-open) .v2-mood-pill,
+body:has(.memory-modal.is-open) .v2-vinyl-dock,
+body:has(.bq3d-modal.is-open) .v2-mood-pill,
+body:has(.bq3d-modal.is-open) .v2-vinyl-dock,
+body:has(.g3d-note-modal.is-open) .v2-mood-pill,
+body:has(.g3d-note-modal.is-open) .v2-vinyl-dock,
+body:has(.g3d-bq-drawer.is-open) .v2-mood-pill,
+body:has(.g3d-bq-drawer.is-open) .v2-vinyl-dock,
+body:has(.g3d-return-pill.is-visible) .v2-mood-pill {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (max-width: 350px) {
+  .v2-mood-pill {
+    left: calc(8px + var(--v2-safe-left));
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .v2-mood-btn {
+    width: 27px;
+    height: 27px;
+  }
+
+  .v2-vinyl-dock {
+    right: calc(8px + var(--v2-safe-right));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-disc,
+  .v2-eq span,
+  .v2-mood-wash,
+  .v2-toast {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .v2-fx-canvas {
+    display: none;
+  }
+}

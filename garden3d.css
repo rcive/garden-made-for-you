@@ -1,0 +1,1049 @@
+/* ==========================================================================
+   A GARDEN MADE OF YOU — 3D LIVING GARDEN & CHARACTER (garden3d.css) v4
+   Luxury Editorial Smoked-Glass HUD · 360° Thumb Joystick · Mobile Safe
+   Cleaned: removed legacy .g3d-note-modal & .g3d-return-garden duplicates
+   Step 1: consolidated pointer-events & removed bottom !important overrides
+   ========================================================================== */
+
+#scene-2.g3d-active,
+.g3d-ui,
+.g3d-toast,
+.g3d-loader {
+  --g3d-glass: rgba(16, 10, 22, 0.66);
+  --g3d-glass-strong: rgba(14, 9, 20, 0.84);
+  --g3d-glass-soft: rgba(20, 13, 28, 0.5);
+  --g3d-line: rgba(246, 226, 214, 0.2);
+  --g3d-line-strong: rgba(248, 218, 206, 0.46);
+  --g3d-champagne: #f2d5ba;
+  --g3d-blush: #f0aec4;
+  --g3d-ivory: #fdf6f0;
+  --g3d-muted: rgba(249, 236, 229, 0.72);
+  --g3d-ink: #1d1018;
+  --g3d-shadow: 0 12px 32px rgba(5, 2, 10, 0.52);
+  --g3d-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --g3d-font-bn: "Hind Siliguri", "Noto Serif Bengali", system-ui, sans-serif;
+  --g3d-font-serif: "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif;
+  --g3d-font-ui: "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif;
+}
+
+/* --------------------------------------------------------------------------
+   Explore Mode Scroll / Gesture Lock
+   -------------------------------------------------------------------------- */
+body.g3d-is-exploring {
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+#scene-2.g3d-exploring {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+#g3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#g3d-canvas:active,
+#g3d-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+/* When Three.js 3D garden mounts cleanly, hide the legacy 2D SVG layers */
+#garden-stage.g3d-ready > :not(#g3d-canvas) {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Intro Mode Cinematic Readability Scrims & Copy Transitions
+   -------------------------------------------------------------------------- */
+#scene-2.g3d-active::before,
+#scene-2.g3d-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  pointer-events: none;
+  transition: opacity 0.5s var(--g3d-ease);
+}
+
+#scene-2.g3d-active::before {
+  top: 0;
+  height: 46%;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 6, 18, 0.62) 0%,
+    rgba(10, 6, 18, 0.22) 56%,
+    transparent 100%
+  );
+}
+
+#scene-2.g3d-active::after {
+  bottom: 0;
+  height: 36%;
+  background: linear-gradient(
+    0deg,
+    rgba(10, 6, 18, 0.58) 0%,
+    rgba(10, 6, 18, 0.16) 55%,
+    transparent 100%
+  );
+}
+
+#scene-2.g3d-active.g3d-exploring::before,
+#scene-2.g3d-active.g3d-exploring::after {
+  opacity: 0;
+}
+
+#scene-2.g3d-active .garden-header-copy {
+  position: relative;
+  z-index: 12;
+  text-shadow: 0 3px 22px rgba(8, 3, 16, 0.72), 0 1px 4px rgba(8, 3, 16, 0.85);
+}
+
+#scene-2.g3d-active .garden-footer-nav {
+  position: relative;
+  z-index: 12;
+}
+
+#scene-2.g3d-active .garden-whisper {
+  opacity: 0.92;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 14px rgba(8, 2, 16, 0.92);
+}
+
+#scene-2.g3d-active .garden-header-copy,
+#scene-2.g3d-active .garden-footer-nav {
+  transition: opacity 0.44s var(--g3d-ease), transform 0.44s var(--g3d-ease);
+}
+
+#scene-2.g3d-exploring .garden-header-copy {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate3d(0, -18px, 0);
+}
+
+#scene-2.g3d-exploring .garden-footer-nav {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate3d(0, 18px, 0);
+}
+
+/* --------------------------------------------------------------------------
+   3D Garden UI Overlay Wrapper
+   -------------------------------------------------------------------------- */
+.g3d-ui {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.42s var(--g3d-ease), visibility 0.42s var(--g3d-ease);
+}
+
+#scene-2.is-active.g3d-active .g3d-ui {
+  opacity: 1;
+  visibility: visible;
+}
+
+.g3d-ui button:focus-visible {
+  outline: 1.5px solid var(--g3d-champagne);
+  outline-offset: 2px;
+}
+
+.g3d-note-modal button:focus-visible,
+.g3d-return-pill:focus-visible {
+  outline: 1.5px solid #f2d5ba;
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Intro CTA Pill ("হাঁটো · Enter 3D Garden") — Luxury Smoked Glass
+   -------------------------------------------------------------------------- */
+.g3d-enter-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: calc(146px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  transform: translateX(-50%);
+  pointer-events: auto;
+  transition: opacity 0.36s var(--g3d-ease), transform 0.36s var(--g3d-ease);
+}
+
+#scene-2.g3d-exploring .g3d-enter-wrap {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 10px) scale(0.96);
+}
+
+.g3d-enter-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 11px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 222, 206, 0.48);
+  background: linear-gradient(
+    135deg,
+    rgba(24, 14, 30, 0.84) 0%,
+    rgba(46, 24, 42, 0.78) 55%,
+    rgba(28, 16, 34, 0.84) 100%
+  );
+  color: var(--g3d-ivory);
+  font-family: var(--g3d-font-ui);
+  font-size: 0.87rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 240, 0.22),
+    0 14px 36px rgba(5, 2, 12, 0.56),
+    0 0 28px rgba(240, 174, 196, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: transform 0.24s var(--g3d-ease), border-color 0.26s ease, box-shadow 0.28s ease;
+}
+
+.g3d-enter-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -65%;
+  width: 48%;
+  height: 100%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(248, 226, 210, 0.18) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  pointer-events: none;
+  animation: g3dSheen 5.2s ease-in-out infinite;
+}
+
+.g3d-enter-btn:hover {
+  transform: translateY(-1px) scale(1.025);
+  border-color: rgba(248, 224, 206, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 244, 0.34),
+    0 18px 42px rgba(5, 2, 12, 0.62),
+    0 0 34px rgba(242, 213, 186, 0.26);
+}
+
+.g3d-enter-btn:active {
+  transform: scale(0.96);
+}
+
+.g3d-enter-btn svg {
+  width: 17px;
+  height: 17px;
+  color: var(--g3d-champagne);
+  flex-shrink: 0;
+}
+
+@keyframes g3dSheen {
+  0%, 62% { left: -65%; }
+  100% { left: 135%; }
+}
+
+/* --------------------------------------------------------------------------
+   Explore Mode HUD Wrapper & Top Bar
+   -------------------------------------------------------------------------- */
+.g3d-hud {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.38s var(--g3d-ease), visibility 0.38s var(--g3d-ease);
+}
+
+#scene-2.g3d-exploring .g3d-hud {
+  opacity: 1;
+  visibility: visible;
+}
+
+.g3d-topbar {
+  position: absolute;
+  top: calc(56px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  left: calc(12px + var(--safe-left, env(safe-area-inset-left, 0px)));
+  right: calc(12px + var(--safe-right, env(safe-area-inset-right, 0px)));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.g3d-topbar-left,
+.g3d-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.g3d-pill-btn {
+  pointer-events: auto;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--g3d-line);
+  background: var(--g3d-glass);
+  color: var(--g3d-ivory);
+  font-family: var(--g3d-font-ui);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 242, 0.12),
+    0 8px 22px rgba(6, 2, 14, 0.42);
+  transition: background-color 0.22s ease, transform 0.18s ease, border-color 0.22s ease, color 0.22s ease;
+}
+
+.g3d-pill-btn:hover {
+  background: rgba(34, 21, 40, 0.84);
+  border-color: var(--g3d-line-strong);
+}
+
+.g3d-pill-btn:active {
+  transform: scale(0.95);
+}
+
+.g3d-pill-btn.is-active {
+  border-color: rgba(242, 213, 186, 0.62);
+  background: rgba(54, 32, 46, 0.78);
+  color: var(--g3d-champagne);
+}
+
+.g3d-pill-btn--icon {
+  min-width: 36px;
+  padding: 6px 10px;
+}
+
+.g3d-pill-btn--next {
+  background: linear-gradient(135deg, rgba(242, 213, 186, 0.94), rgba(240, 174, 196, 0.9));
+  color: var(--g3d-ink);
+  border-color: rgba(255, 246, 238, 0.62);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 8px 24px rgba(6, 2, 14, 0.44);
+}
+
+.g3d-pill-btn--next:hover {
+  background: linear-gradient(135deg, rgba(250, 226, 204, 0.98), rgba(246, 188, 208, 0.95));
+  border-color: rgba(255, 250, 246, 0.8);
+}
+
+.g3d-pill-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+/* Dress Color Swatch Dot & Counter Badges */
+.g3d-swatch-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: #fdf6f0;
+  box-shadow: 0 0 6px rgba(253, 246, 240, 0.45);
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.g3d-swatch-dot--pink {
+  background: #f5b8cd;
+  box-shadow: 0 0 6px rgba(245, 184, 205, 0.55);
+}
+
+.g3d-badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(24, 12, 26, 0.18);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.g3d-pill-btn:not(.g3d-pill-btn--next) .g3d-badge-count {
+  background: rgba(242, 213, 186, 0.2);
+  color: var(--g3d-champagne);
+}
+
+/* Subtle Explore Progress Strip (Flowers / Notes) */
+.g3d-stats {
+  position: absolute;
+  top: calc(139px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 226, 214, 0.14);
+  background: rgba(14, 8, 20, 0.46);
+  color: rgba(252, 242, 236, 0.86);
+  font-family: var(--g3d-font-bn);
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.g3d-stats-sep {
+  width: 1px;
+  height: 10px;
+  background: rgba(246, 226, 214, 0.22);
+}
+
+.g3d-stats b {
+  color: var(--g3d-champagne);
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Quick Teleport Chips
+   -------------------------------------------------------------------------- */
+.g3d-spots {
+  position: absolute;
+  top: calc(100px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  pointer-events: none;
+}
+
+.g3d-spots::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .g3d-spots {
+    justify-content: center;
+  }
+}
+
+.g3d-spot-chip {
+  flex: 0 0 auto;
+  appearance: none;
+  min-height: 30px;
+  padding: 4px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 226, 214, 0.18);
+  background: var(--g3d-glass-soft);
+  color: rgba(253, 246, 240, 0.88);
+  font-family: var(--g3d-font-bn);
+  font-size: 0.73rem;
+  font-weight: 400;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 242, 0.08);
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, transform 0.18s ease;
+}
+
+.g3d-spot-chip:hover {
+  border-color: rgba(242, 213, 186, 0.48);
+  background: rgba(34, 21, 38, 0.72);
+  color: var(--g3d-ivory);
+}
+
+.g3d-spot-chip.is-active {
+  background: linear-gradient(135deg, rgba(242, 213, 186, 0.92), rgba(240, 174, 196, 0.88));
+  border-color: rgba(255, 248, 242, 0.74);
+  color: var(--g3d-ink);
+  font-weight: 600;
+}
+
+.g3d-spot-chip:active {
+  transform: scale(0.94);
+}
+
+/* --------------------------------------------------------------------------
+   Smoked-Glass 360° Thumb Joystick / D-Pad (Inset safely from Android edge)
+   -------------------------------------------------------------------------- */
+.g3d-dpad {
+  position: absolute;
+  bottom: calc(78px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  left: calc(28px + var(--safe-left, env(safe-area-inset-left, 0px)));
+  width: 114px;
+  height: 114px;
+  border-radius: 50%;
+  border: 1px solid rgba(246, 226, 214, 0.3);
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(242, 213, 186, 0.1) 0%,
+    rgba(16, 10, 22, 0.54) 68%,
+    rgba(12, 7, 18, 0.74) 100%
+  );
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 242, 0.16),
+    0 12px 30px rgba(4, 1, 10, 0.5);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.g3d-dpad.is-active {
+  border-color: rgba(242, 213, 186, 0.68);
+  box-shadow:
+    inset 0 0 18px rgba(242, 213, 186, 0.14),
+    0 14px 34px rgba(4, 1, 10, 0.58),
+    0 0 20px rgba(240, 174, 196, 0.24);
+}
+
+.g3d-dpad-ring {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px dashed rgba(246, 226, 214, 0.18);
+  pointer-events: none;
+}
+
+.g3d-dpad-arrow {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(248, 232, 224, 0.48);
+  pointer-events: none;
+  transition: color 0.14s ease, transform 0.14s ease, filter 0.14s ease;
+}
+
+.g3d-dpad-arrow svg {
+  width: 15px;
+  height: 15px;
+}
+
+.g3d-dpad-arrow--up    { top: 7px; left: 50%; transform: translateX(-50%); }
+.g3d-dpad-arrow--down  { bottom: 7px; left: 50%; transform: translateX(-50%); }
+.g3d-dpad-arrow--left  { left: 7px; top: 50%; transform: translateY(-50%); }
+.g3d-dpad-arrow--right { right: 7px; top: 50%; transform: translateY(-50%); }
+
+.g3d-dpad-arrow.is-lit {
+  color: var(--g3d-ivory);
+  filter: drop-shadow(0 0 7px rgba(242, 213, 186, 0.92));
+}
+
+.g3d-dpad-arrow--up.is-lit    { transform: translateX(-50%) scale(1.18); }
+.g3d-dpad-arrow--down.is-lit  { transform: translateX(-50%) scale(1.18); }
+.g3d-dpad-arrow--left.is-lit  { transform: translateY(-50%) scale(1.18); }
+.g3d-dpad-arrow--right.is-lit { transform: translateY(-50%) scale(1.18); }
+
+.g3d-dpad-core {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 250, 246, 0.78);
+  background: radial-gradient(
+    circle at 34% 30%,
+    #fff9f4 0%,
+    #f3dac4 58%,
+    rgba(240, 174, 196, 0.88) 100%
+  );
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.4),
+    0 0 14px rgba(242, 213, 186, 0.42);
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.16s var(--g3d-ease);
+}
+
+.g3d-dpad.is-active .g3d-dpad-core {
+  transition: none;
+}
+
+.g3d-joy-hint {
+  position: absolute;
+  bottom: -21px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--g3d-font-bn);
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+  color: rgba(253, 242, 236, 0.78);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.88);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   Contextual Interact Action Pill (Flowers / Notes / Gazebo / Pond / Butterflies)
+   -------------------------------------------------------------------------- */
+.g3d-interact-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: calc(92px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  transform: translate3d(-50%, 10px, 0) scale(0.95);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 28;
+  transition: opacity 0.24s var(--g3d-ease), transform 0.24s var(--g3d-ease), visibility 0.24s ease;
+}
+
+.g3d-interact-wrap.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+.g3d-interact-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 224, 204, 0.66);
+  background: linear-gradient(135deg, rgba(28, 16, 30, 0.88), rgba(52, 26, 44, 0.84));
+  color: var(--g3d-ivory);
+  font-family: var(--g3d-font-bn);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 240, 0.26),
+    0 12px 28px rgba(6, 2, 12, 0.56),
+    0 0 22px rgba(242, 213, 186, 0.26);
+  transition: transform 0.2s var(--g3d-ease), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.g3d-interact-btn:hover {
+  transform: translateY(-1px) scale(1.03);
+  border-color: rgba(255, 238, 222, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 244, 0.36),
+    0 14px 32px rgba(6, 2, 12, 0.62),
+    0 0 28px rgba(242, 213, 186, 0.38);
+}
+
+.g3d-interact-btn:active {
+  transform: scale(0.95);
+}
+
+.g3d-interact-btn--letter {
+  border-color: rgba(244, 200, 152, 0.78);
+  background: linear-gradient(135deg, rgba(46, 24, 22, 0.9), rgba(74, 34, 42, 0.86));
+}
+
+.g3d-interact-btn--pond {
+  border-color: rgba(168, 220, 242, 0.58);
+}
+
+.g3d-interact-btn--butterfly {
+  border-color: rgba(244, 184, 212, 0.62);
+}
+
+.g3d-interact-btn svg {
+  width: 15px;
+  height: 15px;
+  color: var(--g3d-champagne);
+  flex-shrink: 0;
+}
+
+.g3d-interact-key {
+  display: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 242, 232, 0.28);
+  background: rgba(255, 248, 240, 0.08);
+  color: var(--g3d-champagne);
+  font-family: var(--g3d-font-ui);
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 760px) {
+  .g3d-interact-key {
+    display: inline-block;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Right-Side Action Controls (Run + Auto Walk + Keyboard Hint)
+   -------------------------------------------------------------------------- */
+.g3d-side-actions {
+  position: absolute;
+  bottom: calc(78px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  right: calc(16px + var(--safe-right, env(safe-area-inset-right, 0px)));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.g3d-side-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.g3d-run-btn,
+.g3d-auto-btn {
+  pointer-events: auto;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--g3d-line);
+  background: var(--g3d-glass);
+  color: var(--g3d-ivory);
+  font-family: var(--g3d-font-ui);
+  font-size: 0.73rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 242, 0.1),
+    0 8px 22px rgba(6, 2, 14, 0.4);
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, transform 0.18s ease;
+}
+
+.g3d-run-btn:active,
+.g3d-auto-btn:active {
+  transform: scale(0.94);
+}
+
+.g3d-run-btn.is-active,
+.g3d-auto-btn.is-active {
+  background: linear-gradient(135deg, rgba(242, 213, 186, 0.94), rgba(240, 174, 196, 0.88));
+  border-color: rgba(255, 248, 242, 0.8);
+  color: var(--g3d-ink);
+  font-weight: 600;
+}
+
+.g3d-run-btn svg,
+.g3d-auto-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.g3d-kb-hint {
+  display: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 8, 20, 0.56);
+  border: 1px solid rgba(246, 226, 214, 0.14);
+  color: rgba(252, 242, 236, 0.74);
+  font-family: var(--g3d-font-ui);
+  font-size: 0.65rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 760px) {
+  .g3d-kb-hint {
+    display: inline-block;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Character Loader Overlay (Only visible while GLB loads)
+   -------------------------------------------------------------------------- */
+.g3d-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at center, rgba(26, 14, 34, 0.72), rgba(8, 4, 14, 0.86));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.42s var(--g3d-ease), visibility 0.42s ease;
+}
+
+.g3d-loader.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.g3d-loader-card {
+  width: min(300px, 88vw);
+  padding: 22px 24px;
+  border-radius: 20px;
+  border: 1px solid rgba(246, 226, 214, 0.24);
+  background: rgba(16, 10, 22, 0.78);
+  box-shadow: var(--g3d-shadow), inset 0 1px 0 rgba(255, 248, 240, 0.14);
+  text-align: center;
+}
+
+.g3d-loader-title {
+  margin: 0 0 4px;
+  font-family: var(--g3d-font-serif);
+  font-size: 1.32rem;
+  font-weight: 600;
+  color: var(--g3d-ivory);
+  letter-spacing: 0.02em;
+}
+
+.g3d-loader-sub {
+  margin: 0 0 14px;
+  font-family: var(--g3d-font-bn);
+  font-size: 0.78rem;
+  color: var(--g3d-muted);
+}
+
+.g3d-loader-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(246, 226, 214, 0.16);
+  overflow: hidden;
+}
+
+.g3d-loader-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--g3d-blush), var(--g3d-champagne));
+  transition: width 0.24s var(--g3d-ease);
+}
+
+/* --------------------------------------------------------------------------
+   Floating Champagne Toast Notification
+   (z-index 980 keeps toasts visible above 3D Bouquet & Note modals)
+   -------------------------------------------------------------------------- */
+.g3d-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(168px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  z-index: 980;
+  max-width: min(88vw, 380px);
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 226, 214, 0.34);
+  background: var(--g3d-glass-strong);
+  color: var(--g3d-ivory);
+  font-family: var(--g3d-font-bn);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--g3d-shadow), inset 0 1px 0 rgba(255, 248, 242, 0.14);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, -8px, 0);
+  transition: opacity 0.28s var(--g3d-ease), transform 0.28s var(--g3d-ease);
+}
+
+.g3d-toast.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Tuning (Compact Phones & Landscape Mode)
+   -------------------------------------------------------------------------- */
+@media (max-width: 480px) {
+  .g3d-pill-btn {
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    gap: 5px;
+  }
+
+  .g3d-pill-btn--icon {
+    min-width: 34px;
+    padding: 5px 9px;
+  }
+
+  .g3d-hide-xs {
+    display: none;
+  }
+
+  .g3d-enter-wrap {
+    bottom: calc(134px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  .g3d-enter-btn {
+    padding: 10px 20px;
+    font-size: 0.82rem;
+  }
+
+  .g3d-dpad {
+    width: 106px;
+    height: 106px;
+    left: calc(24px + var(--safe-left, env(safe-area-inset-left, 0px)));
+    bottom: calc(78px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  .g3d-interact-wrap {
+    bottom: calc(196px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  .g3d-run-btn,
+  .g3d-auto-btn {
+    min-height: 36px;
+    padding: 5px 11px;
+    font-size: 0.7rem;
+  }
+}
+
+@media (max-height: 540px) {
+  .g3d-topbar {
+    top: calc(14px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  }
+
+  .g3d-spots {
+    top: calc(56px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  }
+
+  .g3d-stats {
+    top: calc(92px + var(--safe-top, env(safe-area-inset-top, 0px)));
+    font-size: 0.66rem;
+    padding: 3px 10px;
+  }
+
+  .g3d-toast {
+    top: calc(120px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  }
+
+  .g3d-enter-wrap {
+    bottom: calc(108px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  .g3d-dpad {
+    width: 92px;
+    height: 92px;
+    bottom: calc(18px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+    left: calc(22px + var(--safe-left, env(safe-area-inset-left, 0px)));
+  }
+
+  .g3d-dpad-ring {
+    inset: 11px;
+  }
+
+  .g3d-dpad-core {
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+  }
+
+  .g3d-joy-hint {
+    display: none;
+  }
+
+  .g3d-side-actions {
+    bottom: calc(20px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  .g3d-interact-wrap {
+    bottom: calc(22px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Reduced Motion Preference
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .g3d-enter-btn::after {
+    animation: none;
+    display: none;
+  }
+
+  .g3d-ui,
+  .g3d-hud,
+  .g3d-interact-wrap,
+  .g3d-note-modal,
+  .g3d-nt-card,
+  .g3d-toast,
+  .g3d-loader,
+  .g3d-return-pill {
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (pointer: coarse) {
+  * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+}
