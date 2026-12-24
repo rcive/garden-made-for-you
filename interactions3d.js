@@ -27,12 +27,12 @@
 
     // Sunflower (3)
     { id: "sun-1", species: "sunflower", label: "Golden Sunflower", labelBn: "সোনালি সূর্যমুখী", color: 0xf2be3e, x: -18.5, z: 4.4, h: 1.38 },
-    { id: "sun-2", species: "sunflower", label: "Amber Sunflower", labelBn: "সূর্যমুখী", color: 0xe59d28, x: -21.8, z: 0.8, h: 1.48 },
+    { id: "sun-2", species: "sunflower", label: "Amber Sunflower", labelBn: "সূর্যমুখী", color: 0xe59d28, x: -24.6, z: 5.2, h: 1.48 },
     { id: "sun-3", species: "sunflower", label: "Honey Sunflower", labelBn: "উজ্জ্বল সূর্যমুখী", color: 0xf8d465, x: -19.2, z: -3.2, h: 1.42 },
 
     // Lily (3)
     { id: "lily-1", species: "lily", label: "Pearl Lily", labelBn: "সাদা লিলি", color: 0xfff6ee, x: 18.5, z: 4.4, h: 0.92 },
-    { id: "lily-2", species: "lily", label: "Blush Lily", labelBn: "গোলাপি লিলি", color: 0xfce0e8, x: 21.8, z: 0.8, h: 0.96 },
+    { id: "lily-2", species: "lily", label: "Blush Lily", labelBn: "গোলাপি লিলি", color: 0xfce0e8, x: 24.6, z: 5.2, h: 0.96 },
     { id: "lily-3", species: "lily", label: "Champagne Lily", labelBn: "লিলি", color: 0xf6e6c8, x: 19.2, z: -3.2, h: 0.9 },
 
     // Lavender (3)
@@ -157,6 +157,8 @@
   var g3d = null;
   var scene = null;
   var built = false;
+  var disposed = false;
+  var attached = false;
   var flowerEntries = [];
   var noteEntries = [];
   var flyingPickups = [];
@@ -168,11 +170,111 @@
   var hadEnteredGarden = false;
   var finalePending = false;
   var audioCtx = null;
+  var activeAudioNodes = [];
+
+  // Lifecycle & resource tracking
+  var styleEl = null;
+  var moduleListeners = [];
+  var drawerActionListeners = [];
+  var gardenReadyHandler = null;
+  var returnExploreTimer = 0;
+  var heldFlowersTimer = 0;
+  var finaleTimer = 0;
+  var attachHeldTimer = 0;
+  var ownedGroups = [];
+  var ownedGeos = [];
+  var ownedMats = [];
+  var ownedTextures = [];
+  var registeredHandler = null;
 
   // DOM refs
   var noteModalEl, noteTitleEl, noteTitleBnEl, noteEnEl, noteBnEl, noteCounterEl;
   var bouquetDrawerEl, bouquetBodyEl;
   var returnBtnEl;
+
+  function addTrackedListener(list, target, type, handler, options, capture) {
+    if (!target || typeof target.addEventListener !== "function" || !handler) return;
+    target.addEventListener(type, handler, options !== undefined ? options : !!capture);
+    list.push({
+      target: target,
+      type: type,
+      handler: handler,
+      capture: !!capture
+    });
+  }
+
+  function clearTrackedListeners(list) {
+    while (list.length > 0) {
+      var rec = list.pop();
+      if (rec && rec.target && typeof rec.target.removeEventListener === "function") {
+        try {
+          rec.target.removeEventListener(rec.type, rec.handler, rec.capture);
+        } catch (_) {}
+      }
+    }
+  }
+
+  function removeTrackedListener(list, target, type, handler) {
+    for (var i = list.length - 1; i >= 0; i--) {
+      var rec = list[i];
+      if (rec && rec.target === target && rec.type === type && rec.handler === handler) {
+        try {
+          rec.target.removeEventListener(rec.type, rec.handler, rec.capture);
+        } catch (_) {}
+        list.splice(i, 1);
+      }
+    }
+  }
+
+  function trackResource(list, res) {
+    if (res && list.indexOf(res) === -1) list.push(res);
+    return res;
+  }
+
+  function trackGroup(grp) { return trackResource(ownedGroups, grp); }
+  function trackGeo(geo) { return trackResource(ownedGeos, geo); }
+  function trackMat(mat) { return trackResource(ownedMats, mat); }
+  function trackTex(tex) { return trackResource(ownedTextures, tex); }
+
+  function disposeUnique(res, seen) {
+    if (!res || seen.indexOf(res) !== -1) return;
+    seen.push(res);
+    if (typeof res.dispose === "function") {
+      try { res.dispose(); } catch (_) {}
+    }
+  }
+
+  function clearAllTimers() {
+    if (returnExploreTimer) { clearTimeout(returnExploreTimer); returnExploreTimer = 0; }
+    if (heldFlowersTimer) { clearTimeout(heldFlowersTimer); heldFlowersTimer = 0; }
+    if (finaleTimer) { clearTimeout(finaleTimer); finaleTimer = 0; }
+    if (attachHeldTimer) { clearTimeout(attachHeldTimer); attachHeldTimer = 0; }
+  }
+
+  function closeAudioContext() {
+    while (activeAudioNodes.length > 0) {
+      var entry = activeAudioNodes.pop();
+      if (!entry) continue;
+      if (entry.osc) {
+        try { entry.osc.onended = null; } catch (_) {}
+        try { entry.osc.stop(); } catch (_) {}
+        try { entry.osc.disconnect(); } catch (_) {}
+      }
+      if (entry.gain) {
+        try { entry.gain.disconnect(); } catch (_) {}
+      }
+    }
+    if (audioCtx) {
+      var ctx = audioCtx;
+      audioCtx = null;
+      try {
+        if (ctx.state !== "closed" && typeof ctx.close === "function") {
+          var cp = ctx.close();
+          if (cp && typeof cp.catch === "function") cp.catch(function () {});
+        }
+      } catch (_) {}
+    }
+  }
 
   function loadProgress() {
     var empty = { flowers: [], notes: [], wishes: 0 };
@@ -243,11 +345,15 @@
      Soft Web Audio Chime (Zero MP3 Downloads, Safe Fallback)
      ------------------------------------------------------------------------ */
   function playChime(type) {
+    if (disposed) return;
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (!audioCtx || audioCtx.state === "closed") audioCtx = new AC();
+      if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+        var rp = audioCtx.resume();
+        if (rp && typeof rp.catch === "function") rp.catch(function () {});
+      }
 
       var now = audioCtx.currentTime;
       var notes = type === "note" ? [523.25, 659.25, 783.99]
@@ -258,6 +364,7 @@
       notes.forEach(function (freq, idx) {
         var osc = audioCtx.createOscillator();
         var gain = audioCtx.createGain();
+        var nodeRec = { osc: osc, gain: gain };
         osc.type = "sine";
         osc.frequency.setValueAtTime(freq, now + idx * 0.085);
         gain.gain.setValueAtTime(0.0001, now + idx * 0.085);
@@ -265,6 +372,14 @@
         gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.085 + 0.65);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
+        activeAudioNodes.push(nodeRec);
+        osc.onended = function () {
+          osc.onended = null;
+          var pos = activeAudioNodes.indexOf(nodeRec);
+          if (pos !== -1) activeAudioNodes.splice(pos, 1);
+          try { osc.disconnect(); } catch (_) {}
+          try { gain.disconnect(); } catch (_) {}
+        };
         osc.start(now + idx * 0.085);
         osc.stop(now + idx * 0.085 + 0.72);
       });
@@ -279,6 +394,11 @@
     c.width = 128;
     c.height = 128;
     var ctx = c.getContext("2d");
+    if (!ctx) {
+      c.width = 0;
+      c.height = 0;
+      return null;
+    }
     var g = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
     g.addColorStop(0.0, "rgba(255,255,255,0.95)");
     g.addColorStop(0.28, innerColor || "rgba(255,220,196,0.58)");
@@ -295,6 +415,7 @@
   function injectStyles() {
     if (document.getElementById("g3d-interactions-style")) return;
     var style = document.createElement("style");
+    styleEl = style;
     style.id = "g3d-interactions-style";
     style.textContent = [
       ".g3d-note-modal{position:fixed;inset:0;z-index:960;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(11,7,18,.68);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);opacity:0;pointer-events:none;transition:opacity .32s ease;}",
@@ -336,10 +457,25 @@
   /* ------------------------------------------------------------------------
      Build Modals & Return Pill
      ------------------------------------------------------------------------ */
+  function stopIsolationBubble(e) {
+    if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+  }
+
   function isolate(el) {
     ["touchstart", "touchmove", "touchend", "pointerdown", "pointermove", "pointerup"].forEach(function (ev) {
-      el.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      addTrackedListener(moduleListeners, el, ev, stopIsolationBubble, { passive: true }, false);
     });
+  }
+
+  function onWindowKeydown(e) {
+    if (disposed || !e || e.key !== "Escape") return;
+    if (noteModalEl && noteModalEl.classList.contains("is-open")) {
+      e.stopPropagation();
+      closeNoteModal();
+    } else if (bouquetDrawerEl && bouquetDrawerEl.classList.contains("is-open")) {
+      e.stopPropagation();
+      closeBouquetDrawer();
+    }
   }
 
   function buildModals() {
@@ -369,9 +505,12 @@
     noteCounterEl = noteModalEl.querySelector(".g3d-nt-foot");
 
     isolate(noteModalEl);
-    noteModalEl.addEventListener("click", function (e) {
-      if (e.target === noteModalEl || e.target.closest(".g3d-nt-close")) closeNoteModal();
-    });
+    addTrackedListener(moduleListeners, noteModalEl, "click", function (e) {
+      if (disposed || !e) return;
+      if (e.target === noteModalEl || (e.target && typeof e.target.closest === "function" && e.target.closest(".g3d-nt-close"))) {
+        closeNoteModal();
+      }
+    }, false, false);
     document.body.appendChild(noteModalEl);
 
     // Bouquet Quick Drawer
@@ -387,9 +526,12 @@
       '</div>';
     bouquetBodyEl = bouquetDrawerEl.querySelector(".g3d-bq-body");
     isolate(bouquetDrawerEl);
-    bouquetDrawerEl.addEventListener("click", function (e) {
-      if (e.target === bouquetDrawerEl || e.target.closest(".g3d-bq-x")) closeBouquetDrawer();
-    });
+    addTrackedListener(moduleListeners, bouquetDrawerEl, "click", function (e) {
+      if (disposed || !e) return;
+      if (e.target === bouquetDrawerEl || (e.target && typeof e.target.closest === "function" && e.target.closest(".g3d-bq-x"))) {
+        closeBouquetDrawer();
+      }
+    }, false, false);
     document.body.appendChild(bouquetDrawerEl);
 
     // Return to Garden floating button (shown on other scenes after exploring)
@@ -398,29 +540,29 @@
     returnBtnEl.className = "g3d-return-pill";
     returnBtnEl.innerHTML = "<span>←</span><span>বাগানে ফিরুন · Return to Garden</span>";
     isolate(returnBtnEl);
-    returnBtnEl.addEventListener("click", function (e) {
+    addTrackedListener(moduleListeners, returnBtnEl, "click", function (e) {
       e.stopPropagation();
-      if (g3d) {
-        g3d.goScene(2);
-        setTimeout(function () { g3d.setExploring(true); }, 180);
+      if (disposed || !g3d) return;
+      g3d.goScene(2);
+      if (returnExploreTimer) {
+        clearTimeout(returnExploreTimer);
+        returnExploreTimer = 0;
       }
-    });
+      returnExploreTimer = setTimeout(function () {
+        returnExploreTimer = 0;
+        if (!disposed && g3d && typeof g3d.setExploring === "function") {
+          g3d.setExploring(true);
+        }
+      }, 180);
+    }, false, false);
     document.body.appendChild(returnBtnEl);
 
     // Close modals cleanly on Escape without leaving explore mode
-    window.addEventListener("keydown", function (e) {
-      if (e.key !== "Escape") return;
-      if (noteModalEl.classList.contains("is-open")) {
-        e.stopPropagation();
-        closeNoteModal();
-      } else if (bouquetDrawerEl.classList.contains("is-open")) {
-        e.stopPropagation();
-        closeBouquetDrawer();
-      }
-    }, true);
+    addTrackedListener(moduleListeners, window, "keydown", onWindowKeydown, true, true);
   }
 
   function openNoteModal(item) {
+    if (disposed || !noteModalEl || !item) return;
     activeTarget = null;
     if (g3d && g3d.setInteractPrompt) g3d.setInteractPrompt({ visible: false });
     noteTitleEl.textContent = item.title;
@@ -440,6 +582,7 @@
   }
 
   function openBouquetDrawer() {
+    if (disposed || !bouquetDrawerEl || !bouquetBodyEl) return;
     activeTarget = null;
     if (g3d && g3d.setInteractPrompt) g3d.setInteractPrompt({ visible: false });
     var html = "";
@@ -468,20 +611,23 @@
     }
     html += '</div>';
 
+    clearTrackedListeners(drawerActionListeners);
     bouquetBodyEl.innerHTML = html;
     var goBtn = bouquetBodyEl.querySelector("[data-bq-go]");
     if (goBtn) {
-      goBtn.addEventListener("click", function () {
+      addTrackedListener(drawerActionListeners, goBtn, "click", function () {
+        if (disposed) return;
         closeBouquetDrawer();
         if (g3d) g3d.goScene(3);
-      });
+      }, false, false);
     }
     var rstBtn = bouquetBodyEl.querySelector("[data-bq-reset]");
     if (rstBtn) {
-      rstBtn.addEventListener("click", function () {
+      addTrackedListener(drawerActionListeners, rstBtn, "click", function () {
+        if (disposed) return;
         resetProgress();
         openBouquetDrawer();
-      });
+      }, false, false);
     }
     bouquetDrawerEl.classList.add("is-open");
   }
@@ -491,6 +637,11 @@
   }
 
   function resetProgress() {
+    if (disposed) return;
+    if (heldFlowersTimer) {
+      clearTimeout(heldFlowersTimer);
+      heldFlowersTimer = 0;
+    }
     progress = { flowers: [], notes: [], wishes: 0 };
     wishIndex = 0;
     saveProgress();
@@ -517,211 +668,299 @@
   /* ------------------------------------------------------------------------
      Build 3D Collectible Flowers & Hidden Note Pedestals
      ------------------------------------------------------------------------ */
+  function disposeFlyingPickups() {
+    while (flyingPickups.length > 0) {
+      var fp = flyingPickups.pop();
+      if (!fp) continue;
+      if (scene && fp.mesh) {
+        try { scene.remove(fp.mesh); } catch (_) {}
+      }
+      if (fp.geo && typeof fp.geo.dispose === "function") {
+        try { fp.geo.dispose(); } catch (_) {}
+      } else if (fp.mesh && fp.mesh.geometry && typeof fp.mesh.geometry.dispose === "function") {
+        try { fp.mesh.geometry.dispose(); } catch (_) {}
+      }
+      if (fp.mat && typeof fp.mat.dispose === "function") {
+        try { fp.mat.dispose(); } catch (_) {}
+      } else if (fp.mesh && fp.mesh.material && typeof fp.mesh.material.dispose === "function") {
+        try { fp.mesh.material.dispose(); } catch (_) {}
+      }
+    }
+  }
+
+  function disposeCollectibles() {
+    disposeFlyingPickups();
+
+    var seenRes = [];
+    for (var gi = 0; gi < ownedGroups.length; gi++) {
+      var grp = ownedGroups[gi];
+      if (!grp) continue;
+      if (scene) {
+        try { scene.remove(grp); } catch (_) {}
+      }
+      if (typeof grp.traverse === "function") {
+        grp.traverse(function (obj) {
+          if (obj.geometry) disposeUnique(obj.geometry, seenRes);
+          if (obj.material) {
+            var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (var mi = 0; mi < mats.length; mi++) {
+              var m = mats[mi];
+              if (m && m.map && ownedTextures.indexOf(m.map) !== -1) {
+                disposeUnique(m.map, seenRes);
+              }
+              disposeUnique(m, seenRes);
+            }
+          }
+        });
+      }
+    }
+    ownedGroups.length = 0;
+
+    for (var gIdx = 0; gIdx < ownedGeos.length; gIdx++) {
+      disposeUnique(ownedGeos[gIdx], seenRes);
+    }
+    ownedGeos.length = 0;
+
+    for (var mIdx = 0; mIdx < ownedMats.length; mIdx++) {
+      disposeUnique(ownedMats[mIdx], seenRes);
+    }
+    ownedMats.length = 0;
+
+    for (var tIdx = 0; tIdx < ownedTextures.length; tIdx++) {
+      var tex = ownedTextures[tIdx];
+      var texImg = tex && tex.image ? tex.image : null;
+      disposeUnique(tex, seenRes);
+      if (texImg && typeof texImg.width === "number" && typeof texImg.height === "number" && typeof texImg.getContext === "function") {
+        try {
+          texImg.width = 0;
+          texImg.height = 0;
+        } catch (_) {}
+      }
+    }
+    ownedTextures.length = 0;
+
+    flowerEntries.length = 0;
+    noteEntries.length = 0;
+    built = false;
+  }
+
   function buildCollectibles() {
-    if (built || !scene) return;
+    if (disposed || built || !scene) return;
     built = true;
 
-    var flowerHaloTex = makeHaloTexture("rgba(255,228,198,0.62)");
-    var noteHaloTex = makeHaloTexture("rgba(248,186,204,0.68)");
+    try {
+      var flowerHaloTex = trackTex(makeHaloTexture("rgba(255,228,198,0.62)"));
+      var noteHaloTex = trackTex(makeHaloTexture("rgba(248,186,204,0.68)"));
 
-    var stemGeo = new THREE.CylinderGeometry(0.022, 0.032, 1.0, 6);
-    stemGeo.translate(0, 0.5, 0);
-    var stemMat = new THREE.MeshStandardMaterial({ color: 0x2f6840, roughness: 0.72 });
+      var stemGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.032, 1.0, 6));
+      stemGeo.translate(0, 0.5, 0);
+      var stemMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f6840, roughness: 0.72 }));
 
-    var ringGeo = new THREE.RingGeometry(0.32, 0.44, 24);
-    ringGeo.rotateX(-Math.PI / 2);
+      var ringGeo = trackGeo(new THREE.RingGeometry(0.32, 0.44, 24));
+      ringGeo.rotateX(-Math.PI / 2);
 
-    var sharedHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false });
-    var sharedFlowerHitGeo = new THREE.SphereGeometry(0.68, 6, 6);
-    var sharedNoteHitGeo = new THREE.SphereGeometry(0.75, 6, 6);
+      var sharedHitMat = trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false }));
+      var sharedFlowerHitGeo = trackGeo(new THREE.SphereGeometry(0.68, 6, 6));
+      var sharedNoteHitGeo = trackGeo(new THREE.SphereGeometry(0.75, 6, 6));
 
-    var headGeos = {
-      tulip: new THREE.SphereGeometry(0.18, 9, 8, 0, Math.PI * 2, 0.3, 1.9),
-      rose: new THREE.DodecahedronGeometry(0.2, 1),
-      sunflower: new THREE.CylinderGeometry(0.3, 0.24, 0.1, 12),
-      lily: new THREE.ConeGeometry(0.24, 0.36, 6, 1, true),
-      lavender: new THREE.ConeGeometry(0.11, 0.52, 6),
-      daisy: new THREE.CylinderGeometry(0.2, 0.16, 0.07, 10),
-      marigold: new THREE.DodecahedronGeometry(0.19, 1)
-    };
-    headGeos.lily.rotateX(Math.PI);
-    headGeos.sunflower.rotateX(Math.PI * 0.35);
+      var headGeos = {
+        tulip: trackGeo(new THREE.SphereGeometry(0.18, 9, 8, 0, Math.PI * 2, 0.3, 1.9)),
+        rose: trackGeo(new THREE.DodecahedronGeometry(0.2, 1)),
+        sunflower: trackGeo(new THREE.CylinderGeometry(0.3, 0.24, 0.1, 12)),
+        lily: trackGeo(new THREE.ConeGeometry(0.24, 0.36, 6, 1, true)),
+        lavender: trackGeo(new THREE.ConeGeometry(0.11, 0.52, 6)),
+        daisy: trackGeo(new THREE.CylinderGeometry(0.2, 0.16, 0.07, 10)),
+        marigold: trackGeo(new THREE.DodecahedronGeometry(0.19, 1))
+      };
+      headGeos.lily.rotateX(Math.PI);
+      headGeos.sunflower.rotateX(Math.PI * 0.35);
 
-    var leafGeo = new THREE.SphereGeometry(0.1, 6, 5);
-    leafGeo.scale(1.6, 0.3, 0.65);
+      var leafGeo = trackGeo(new THREE.SphereGeometry(0.1, 6, 5));
+      leafGeo.scale(1.6, 0.3, 0.65);
 
-    // Build hero flowers from FLOWER_ITEMS
-    FLOWER_ITEMS.forEach(function (item, idx) {
-      var groundY = sampleGroundY(item.x, item.z);
-      var grp = new THREE.Group();
-      grp.position.set(item.x, groundY, item.z);
+      // Build hero flowers from FLOWER_ITEMS
+      FLOWER_ITEMS.forEach(function (item, idx) {
+        var groundY = sampleGroundY(item.x, item.z);
+        var grp = trackGroup(new THREE.Group());
+        grp.position.set(item.x, groundY, item.z);
 
-      var stem = new THREE.Mesh(stemGeo, stemMat);
-      stem.scale.y = item.h;
-      grp.add(stem);
+        var stem = new THREE.Mesh(stemGeo, stemMat);
+        stem.scale.y = item.h;
+        grp.add(stem);
 
-      var leafL = new THREE.Mesh(leafGeo, stemMat);
-      leafL.position.set(-0.1, item.h * 0.42, 0);
-      leafL.rotation.z = 0.55;
-      var leafR = new THREE.Mesh(leafGeo, stemMat);
-      leafR.position.set(0.1, item.h * 0.36, 0);
-      leafR.rotation.z = -0.5;
-      grp.add(leafL, leafR);
+        var leafL = new THREE.Mesh(leafGeo, stemMat);
+        leafL.position.set(-0.1, item.h * 0.42, 0);
+        leafL.rotation.z = 0.55;
+        var leafR = new THREE.Mesh(leafGeo, stemMat);
+        leafR.position.set(0.1, item.h * 0.36, 0);
+        leafR.rotation.z = -0.5;
+        grp.add(leafL, leafR);
 
-      var headMat = new THREE.MeshStandardMaterial({
-        color: item.color,
-        roughness: 0.42,
-        emissive: item.color,
-        emissiveIntensity: 0.34,
-        side: THREE.DoubleSide
+        var headMat = trackMat(new THREE.MeshStandardMaterial({
+          color: item.color,
+          roughness: 0.42,
+          emissive: item.color,
+          emissiveIntensity: 0.34,
+          side: THREE.DoubleSide
+        }));
+        var head = new THREE.Mesh(headGeos[item.species] || headGeos.rose, headMat);
+        head.position.y = item.h + (item.species === "lavender" ? 0.16 : 0.06);
+        grp.add(head);
+
+        if (item.species === "sunflower" || item.species === "daisy") {
+          var coreGeo = trackGeo(new THREE.SphereGeometry(item.species === "sunflower" ? 0.14 : 0.08, 8, 6));
+          var coreMat = trackMat(new THREE.MeshStandardMaterial({ color: item.species === "sunflower" ? 0x4b2a14 : 0xf2b728, roughness: 0.7 }));
+          var core = new THREE.Mesh(coreGeo, coreMat);
+          core.position.set(0, item.h + 0.08, item.species === "sunflower" ? 0.06 : 0.02);
+          grp.add(core);
+        }
+
+        var haloMat = trackMat(new THREE.SpriteMaterial({
+          map: flowerHaloTex || null,
+          color: item.color,
+          transparent: true,
+          opacity: 0.62,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        }));
+        var halo = new THREE.Sprite(haloMat);
+        halo.scale.set(1.35, 1.35, 1);
+        halo.position.y = item.h + 0.1;
+        grp.add(halo);
+
+        var ringMat = trackMat(new THREE.MeshBasicMaterial({
+          color: item.color,
+          transparent: true,
+          opacity: 0.48,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        }));
+        var ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.y = 0.03;
+        grp.add(ring);
+
+        // Invisible generous raycast sphere for effortless mobile tapping
+        var hit = new THREE.Mesh(sharedFlowerHitGeo, sharedHitMat);
+        hit.position.y = item.h;
+        hit.userData = { interactType: "flower", id: item.id };
+        grp.add(hit);
+
+        var alreadyCollected = progress.flowers.indexOf(item.id) !== -1;
+        grp.visible = !alreadyCollected;
+
+        scene.add(grp);
+        flowerEntries.push({
+          item: item,
+          baseY: groundY,
+          group: grp,
+          head: head,
+          halo: halo,
+          ring: ring,
+          hit: hit,
+          phase: idx * 0.73,
+          collected: alreadyCollected
+        });
       });
-      var head = new THREE.Mesh(headGeos[item.species] || headGeos.rose, headMat);
-      head.position.y = item.h + (item.species === "lavender" ? 0.16 : 0.06);
-      grp.add(head);
 
-      if (item.species === "sunflower" || item.species === "daisy") {
-        var core = new THREE.Mesh(
-          new THREE.SphereGeometry(item.species === "sunflower" ? 0.14 : 0.08, 8, 6),
-          new THREE.MeshStandardMaterial({ color: item.species === "sunflower" ? 0x4b2a14 : 0xf2b728, roughness: 0.7 })
-        );
-        core.position.set(0, item.h + 0.08, item.species === "sunflower" ? 0.06 : 0.02);
-        grp.add(core);
+      // Build Hidden Bilingual Note Pedestals from NOTE_ITEMS
+      var pedGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.2, 0.92, 8));
+      var pedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6dbd2, roughness: 0.65 }));
+      var envGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.28, 0.036));
+      var sealGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.052, 0.044, 12));
+
+      NOTE_ITEMS.forEach(function (item, idx) {
+        var groundY = sampleGroundY(item.x, item.z);
+        var grp = trackGroup(new THREE.Group());
+        grp.position.set(item.x, groundY, item.z);
+
+        var ped = new THREE.Mesh(pedGeo, pedMat);
+        ped.position.y = 0.46;
+        grp.add(ped);
+
+        var cardGroup = new THREE.Group();
+        cardGroup.position.y = 1.24;
+
+        var envMat = trackMat(new THREE.MeshStandardMaterial({
+          color: 0xfdf2e6,
+          roughness: 0.45,
+          emissive: 0x5c362c,
+          emissiveIntensity: 0.34
+        }));
+        var env = new THREE.Mesh(envGeo, envMat);
+        var sealMat = trackMat(new THREE.MeshStandardMaterial({
+          color: 0xb93757,
+          roughness: 0.35,
+          emissive: 0x8d1f3a,
+          emissiveIntensity: 0.55
+        }));
+        var seal = new THREE.Mesh(sealGeo, sealMat);
+        seal.rotation.x = Math.PI / 2;
+        seal.position.z = 0.015;
+        cardGroup.add(env, seal);
+        grp.add(cardGroup);
+
+        var alreadyOpened = progress.notes.indexOf(item.id) !== -1;
+
+        var haloMat = trackMat(new THREE.SpriteMaterial({
+          map: noteHaloTex || null,
+          color: 0xf8c8d6,
+          transparent: true,
+          opacity: alreadyOpened ? 0.25 : 0.68,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        }));
+        var halo = new THREE.Sprite(haloMat);
+        halo.scale.set(1.5, 1.5, 1);
+        halo.position.y = 1.24;
+        grp.add(halo);
+
+        var ringMat = trackMat(new THREE.MeshBasicMaterial({
+          color: 0xf2d5ba,
+          transparent: true,
+          opacity: alreadyOpened ? 0.16 : 0.5,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        }));
+        var ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.y = 0.03;
+        grp.add(ring);
+
+        var hit = new THREE.Mesh(sharedNoteHitGeo, sharedHitMat);
+        hit.position.y = 1.24;
+        hit.userData = { interactType: "note", id: item.id };
+        grp.add(hit);
+
+        scene.add(grp);
+        noteEntries.push({
+          item: item,
+          baseY: groundY,
+          group: grp,
+          cardGroup: cardGroup,
+          seal: seal,
+          halo: halo,
+          ring: ring,
+          hit: hit,
+          phase: idx * 0.91,
+          opened: alreadyOpened
+        });
+      });
+
+      // Apply saved state to HUD & held mini bouquet
+      syncSharedProgress();
+      if (g3d && typeof g3d.setStats === "function") {
+        g3d.setStats({
+          flowers: progress.flowers.length,
+          totalFlowers: TOTAL_FLOWERS,
+          notes: progress.notes.length,
+          totalNotes: TOTAL_NOTES
+        });
       }
-
-      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: flowerHaloTex,
-        color: item.color,
-        transparent: true,
-        opacity: 0.62,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      }));
-      halo.scale.set(1.35, 1.35, 1);
-      halo.position.y = item.h + 0.1;
-      grp.add(halo);
-
-      var ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
-        color: item.color,
-        transparent: true,
-        opacity: 0.48,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      }));
-      ring.position.y = 0.03;
-      grp.add(ring);
-
-      // Invisible generous raycast sphere for effortless mobile tapping
-      var hit = new THREE.Mesh(sharedFlowerHitGeo, sharedHitMat);
-      hit.position.y = item.h;
-      hit.userData = { interactType: "flower", id: item.id };
-      grp.add(hit);
-
-      var alreadyCollected = progress.flowers.indexOf(item.id) !== -1;
-      grp.visible = !alreadyCollected;
-
-      scene.add(grp);
-      flowerEntries.push({
-        item: item,
-        baseY: groundY,
-        group: grp,
-        head: head,
-        halo: halo,
-        ring: ring,
-        hit: hit,
-        phase: idx * 0.73,
-        collected: alreadyCollected
-      });
-    });
-
-    // Build Hidden Bilingual Note Pedestals from NOTE_ITEMS
-    var pedGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.92, 8);
-    var pedMat = new THREE.MeshStandardMaterial({ color: 0xe6dbd2, roughness: 0.65 });
-    var envGeo = new THREE.BoxGeometry(0.42, 0.28, 0.036);
-    var sealGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.044, 12);
-
-    NOTE_ITEMS.forEach(function (item, idx) {
-      var groundY = sampleGroundY(item.x, item.z);
-      var grp = new THREE.Group();
-      grp.position.set(item.x, groundY, item.z);
-
-      var ped = new THREE.Mesh(pedGeo, pedMat);
-      ped.position.y = 0.46;
-      grp.add(ped);
-
-      var cardGroup = new THREE.Group();
-      cardGroup.position.y = 1.24;
-
-      var env = new THREE.Mesh(envGeo, new THREE.MeshStandardMaterial({
-        color: 0xfdf2e6,
-        roughness: 0.45,
-        emissive: 0x5c362c,
-        emissiveIntensity: 0.34
-      }));
-      var seal = new THREE.Mesh(sealGeo, new THREE.MeshStandardMaterial({
-        color: 0xb93757,
-        roughness: 0.35,
-        emissive: 0x8d1f3a,
-        emissiveIntensity: 0.55
-      }));
-      seal.rotation.x = Math.PI / 2;
-      seal.position.z = 0.015;
-      cardGroup.add(env, seal);
-      grp.add(cardGroup);
-
-      var alreadyOpened = progress.notes.indexOf(item.id) !== -1;
-
-      var halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: noteHaloTex,
-        color: 0xf8c8d6,
-        transparent: true,
-        opacity: alreadyOpened ? 0.25 : 0.68,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      }));
-      halo.scale.set(1.5, 1.5, 1);
-      halo.position.y = 1.24;
-      grp.add(halo);
-
-      var ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
-        color: 0xf2d5ba,
-        transparent: true,
-        opacity: alreadyOpened ? 0.16 : 0.5,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      }));
-      ring.position.y = 0.03;
-      grp.add(ring);
-
-      var hit = new THREE.Mesh(sharedNoteHitGeo, sharedHitMat);
-      hit.position.y = 1.24;
-      hit.userData = { interactType: "note", id: item.id };
-      grp.add(hit);
-
-      scene.add(grp);
-      noteEntries.push({
-        item: item,
-        baseY: groundY,
-        group: grp,
-        cardGroup: cardGroup,
-        seal: seal,
-        halo: halo,
-        ring: ring,
-        hit: hit,
-        phase: idx * 0.91,
-        opened: alreadyOpened
-      });
-    });
-
-    // Apply saved state to HUD & held mini bouquet
-    syncSharedProgress();
-    g3d.setStats({
-      flowers: progress.flowers.length,
-      totalFlowers: TOTAL_FLOWERS,
-      notes: progress.notes.length,
-      totalNotes: TOTAL_NOTES
-    });
-    if (window.Character3D && window.Character3D.setHeldFlowers) {
-      window.Character3D.setHeldFlowers(getCollectedColors());
+      if (window.Character3D && window.Character3D.setHeldFlowers) {
+        window.Character3D.setHeldFlowers(getCollectedColors());
+      }
+    } catch (err) {
+      disposeCollectibles();
+      throw err;
     }
   }
 
@@ -729,7 +968,7 @@
      Interaction Actions
      ------------------------------------------------------------------------ */
   function collectFlower(entry) {
-    if (!entry || entry.collected) return;
+    if (disposed || !g3d || !scene || !entry || entry.collected) return;
     entry.collected = true;
 
     progress.flowers.push(entry.item.id);
@@ -745,11 +984,21 @@
     // Spawn flying pickup animation from flower spot to character hand
     var baseY = typeof entry.baseY === "number" ? entry.baseY : sampleGroundY(entry.item.x, entry.item.z);
     var startY = baseY + entry.item.h + 0.1;
-    var flyMat = new THREE.MeshBasicMaterial({ color: entry.item.color });
-    var flyOrb = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), flyMat);
-    flyOrb.position.set(entry.item.x, startY, entry.item.z);
-    scene.add(flyOrb);
-    flyingPickups.push({ mesh: flyOrb, t: 0, dur: 0.56, sx: entry.item.x, sy: startY, sz: entry.item.z });
+    var flyMat = null;
+    var flyGeo = null;
+    var flyOrb = null;
+    try {
+      flyMat = new THREE.MeshBasicMaterial({ color: entry.item.color });
+      flyGeo = new THREE.DodecahedronGeometry(0.14, 0);
+      flyOrb = new THREE.Mesh(flyGeo, flyMat);
+      flyOrb.position.set(entry.item.x, startY, entry.item.z);
+      scene.add(flyOrb);
+      flyingPickups.push({ mesh: flyOrb, geo: flyGeo, mat: flyMat, t: 0, dur: 0.56, sx: entry.item.x, sy: startY, sz: entry.item.z });
+    } catch (_) {
+      if (flyOrb && scene) { try { scene.remove(flyOrb); } catch (_e) {} }
+      if (flyGeo && typeof flyGeo.dispose === "function") { try { flyGeo.dispose(); } catch (_e) {} }
+      if (flyMat && typeof flyMat.dispose === "function") { try { flyMat.dispose(); } catch (_e) {} }
+    }
 
     entry.group.visible = false;
     g3d.spawnPetalBurst(entry.item.x, baseY + entry.item.h, entry.item.z, 18);
@@ -760,8 +1009,13 @@
       totalNotes: TOTAL_NOTES
     });
 
-    setTimeout(function () {
-      if (window.Character3D && window.Character3D.setHeldFlowers) {
+    if (heldFlowersTimer) {
+      clearTimeout(heldFlowersTimer);
+      heldFlowersTimer = 0;
+    }
+    heldFlowersTimer = setTimeout(function () {
+      heldFlowersTimer = 0;
+      if (!disposed && window.Character3D && window.Character3D.setHeldFlowers) {
         window.Character3D.setHeldFlowers(getCollectedColors());
       }
     }, 340);
@@ -774,7 +1028,7 @@
   }
 
   function readNote(entry) {
-    if (!entry) return;
+    if (disposed || !g3d || !entry) return;
     var firstTime = !entry.opened;
     if (firstTime) {
       entry.opened = true;
@@ -798,6 +1052,7 @@
   }
 
   function dropPondWish() {
+    if (disposed || !g3d) return;
     var p = g3d.getPlayerState();
     var layout = g3d.getLayout ? g3d.getLayout() : null;
     var pond = (layout && layout.pond) ? layout.pond : { x: 0, z: 0 };
@@ -819,17 +1074,25 @@
   }
 
   function openGazeboLetter() {
-    if (finalePending) return;
+    if (disposed || !g3d || finalePending) return;
+    var layout = g3d.getLayout ? g3d.getLayout() : null;
+    if (!layout || !layout.gazebo) return;
     finalePending = true;
     playChime("finale");
 
-    var g = g3d.getLayout().gazebo;
+    var g = layout.gazebo;
     if (window.Character3D) window.Character3D.triggerAction("joy", 1.1);
     g3d.spawnPetalBurst(g.x, g.floorY + 1.5, g.z, 28);
     g3d.showToast("গ্যাজেবোর শেষ চিঠি খোলা হচ্ছে…", 2000);
 
-    setTimeout(function () {
+    if (finaleTimer) {
+      clearTimeout(finaleTimer);
+      finaleTimer = 0;
+    }
+    finaleTimer = setTimeout(function () {
+      finaleTimer = 0;
       finalePending = false;
+      if (disposed || !g3d) return;
       hadEnteredGarden = true;
       g3d.goScene(4);
     }, 780);
@@ -839,7 +1102,7 @@
      Proximity Evaluation & Per-Frame Update
      ------------------------------------------------------------------------ */
   function update(dt, player, elapsed) {
-    if (!built || !player) return;
+    if (disposed || !built || !player || !g3d) return;
 
     // Gentle breathing/floating animation on all uncollected items (visible during intro too!)
     for (var i = 0; i < flowerEntries.length; i++) {
@@ -875,9 +1138,19 @@
       fp.mesh.scale.setScalar(Math.max(0.1, 1 - u * 0.75));
       fp.mesh.rotation.y += dt * 6;
       if (u >= 1) {
-        scene.remove(fp.mesh);
-        fp.mesh.geometry.dispose();
-        fp.mesh.material.dispose();
+        if (scene && fp.mesh) {
+          try { scene.remove(fp.mesh); } catch (_) {}
+        }
+        if (fp.geo && typeof fp.geo.dispose === "function") {
+          try { fp.geo.dispose(); } catch (_) {}
+        } else if (fp.mesh && fp.mesh.geometry && typeof fp.mesh.geometry.dispose === "function") {
+          try { fp.mesh.geometry.dispose(); } catch (_) {}
+        }
+        if (fp.mat && typeof fp.mat.dispose === "function") {
+          try { fp.mat.dispose(); } catch (_) {}
+        } else if (fp.mesh && fp.mesh.material && typeof fp.mesh.material.dispose === "function") {
+          try { fp.mesh.material.dispose(); } catch (_) {}
+        }
         flyingPickups.splice(f, 1);
       }
     }
@@ -985,7 +1258,7 @@
   }
 
   function onInteract() {
-    if (isAnyOverlayOpen() || !activeTarget) return;
+    if (disposed || isAnyOverlayOpen() || !activeTarget) return;
     if (activeTarget.type === "flower") collectFlower(activeTarget.entry);
     else if (activeTarget.type === "note") readNote(activeTarget.entry);
     else if (activeTarget.type === "gazebo-letter") openGazeboLetter();
@@ -993,7 +1266,7 @@
   }
 
   function onTapWorld(raycaster) {
-    if (!built || !raycaster || isAnyOverlayOpen()) return false;
+    if (disposed || !built || !raycaster || !g3d || isAnyOverlayOpen()) return false;
 
     // 1. Check flower hit spheres
     var flowerHits = flowerEntries.filter(function (e) { return !e.collected; }).map(function (e) { return e.hit; });
@@ -1046,6 +1319,7 @@
   }
 
   function onSceneChange(isGardenActive) {
+    if (disposed) return;
     if (!isGardenActive) activeTarget = null;
     if (!returnBtnEl) return;
     if (isGardenActive) {
@@ -1058,51 +1332,143 @@
   /* ------------------------------------------------------------------------
      Attach to Garden3D
      ------------------------------------------------------------------------ */
-  function attach(api) {
-    if (g3d || !api || !api.getScene()) return;
-    g3d = api;
-    scene = api.getScene();
-
-    injectStyles();
-    buildModals();
-    buildCollectibles();
-
-    api.setOnBouquetClick(openBouquetDrawer);
-    api.setOnInteractClick(onInteract);
-
-    var handler = {
-      init: function () {},
-      update: update,
-      onInteract: onInteract,
-      onTapWorld: onTapWorld,
-      onSceneChange: onSceneChange
-    };
-    api.setInteractionHandler(handler);
-
-    // Ensure Character3D gets held bouquet even if it attached slightly after us
-    setTimeout(function () {
-      if (window.Character3D && window.Character3D.setHeldFlowers) {
-        window.Character3D.setHeldFlowers(getCollectedColors());
-      }
-    }, 300);
-
-    window.Interactions3D = {
-      getProgress: function () { return window.GardenProgress; },
-      openBouquetDrawer: openBouquetDrawer,
-      resetProgress: resetProgress,
-      openNoteById: function (id) {
-        for (var i = 0; i < noteEntries.length; i++) {
-          if (noteEntries[i].item.id === id) { readNote(noteEntries[i]); break; }
-        }
-      }
-    };
+  function onPageHide(e) {
+    if (e && e.persisted) return;
+    dispose();
   }
+
+  function detachFromGarden() {
+    if (g3d) {
+      if (typeof g3d.setOnBouquetClick === "function") {
+        try { g3d.setOnBouquetClick(null); } catch (_) {}
+      }
+      if (typeof g3d.setOnInteractClick === "function") {
+        try { g3d.setOnInteractClick(null); } catch (_) {}
+      }
+      if (registeredHandler && typeof g3d.setInteractionHandler === "function") {
+        try { g3d.setInteractionHandler(null); } catch (_) {}
+      }
+    }
+    registeredHandler = null;
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    attached = false;
+    activeTarget = null;
+    finalePending = false;
+
+    clearAllTimers();
+    closeAudioContext();
+    clearTrackedListeners(drawerActionListeners);
+    clearTrackedListeners(moduleListeners);
+    gardenReadyHandler = null;
+
+    detachFromGarden();
+    disposeCollectibles();
+
+    if (noteModalEl && noteModalEl.parentNode) {
+      try { noteModalEl.parentNode.removeChild(noteModalEl); } catch (_) {}
+    }
+    if (bouquetDrawerEl && bouquetDrawerEl.parentNode) {
+      try { bouquetDrawerEl.parentNode.removeChild(bouquetDrawerEl); } catch (_) {}
+    }
+    if (returnBtnEl && returnBtnEl.parentNode) {
+      try { returnBtnEl.parentNode.removeChild(returnBtnEl); } catch (_) {}
+    }
+    if (styleEl && styleEl.parentNode) {
+      try { styleEl.parentNode.removeChild(styleEl); } catch (_) {}
+    }
+
+    styleEl = null;
+    noteModalEl = noteTitleEl = noteTitleBnEl = noteEnEl = noteBnEl = noteCounterEl = null;
+    bouquetDrawerEl = bouquetBodyEl = null;
+    returnBtnEl = null;
+    g3d = null;
+    scene = null;
+  }
+
+  function attach(api) {
+    if (disposed || attached || g3d || !api || typeof api.getScene !== "function") return false;
+    var targetScene = api.getScene();
+    if (!targetScene) return false;
+    g3d = api;
+    scene = targetScene;
+
+    try {
+      injectStyles();
+      buildModals();
+      buildCollectibles();
+
+      if (typeof api.setOnBouquetClick === "function") {
+        api.setOnBouquetClick(openBouquetDrawer);
+      }
+      if (typeof api.setOnInteractClick === "function") {
+        api.setOnInteractClick(onInteract);
+      }
+
+      var handler = {
+        init: function () {},
+        update: update,
+        onInteract: onInteract,
+        onTapWorld: onTapWorld,
+        onSceneChange: onSceneChange
+      };
+      registeredHandler = handler;
+      if (typeof api.setInteractionHandler === "function") {
+        api.setInteractionHandler(handler);
+      }
+
+      // Ensure Character3D gets held bouquet even if it attached slightly after us
+      if (attachHeldTimer) {
+        clearTimeout(attachHeldTimer);
+        attachHeldTimer = 0;
+      }
+      attachHeldTimer = setTimeout(function () {
+        attachHeldTimer = 0;
+        if (!disposed && window.Character3D && window.Character3D.setHeldFlowers) {
+          window.Character3D.setHeldFlowers(getCollectedColors());
+        }
+      }, 300);
+
+      attached = true;
+      if (gardenReadyHandler) {
+        removeTrackedListener(moduleListeners, document, "garden3d:ready", gardenReadyHandler);
+        gardenReadyHandler = null;
+      }
+
+      window.Interactions3D = {
+        getProgress: function () { return window.GardenProgress; },
+        openBouquetDrawer: openBouquetDrawer,
+        resetProgress: resetProgress,
+        openNoteById: function (id) {
+          if (disposed) return;
+          for (var i = 0; i < noteEntries.length; i++) {
+            if (noteEntries[i].item.id === id) { readNote(noteEntries[i]); break; }
+          }
+        },
+        dispose: dispose
+      };
+      return true;
+    } catch (err) {
+      if (typeof console !== "undefined" && typeof console.warn === "function") {
+        console.warn("[Interactions3D] Failed to initialize:", err);
+      }
+      dispose();
+      return false;
+    }
+  }
+
+  addTrackedListener(moduleListeners, window, "pagehide", onPageHide, false, false);
 
   if (window.Garden3D && window.Garden3D.isReady && window.Garden3D.isReady()) {
     attach(window.Garden3D);
   } else {
-    document.addEventListener("garden3d:ready", function (e) {
-      attach(e.detail || window.Garden3D);
-    });
+    gardenReadyHandler = function (e) {
+      if (disposed) return;
+      attach((e && e.detail) || window.Garden3D);
+    };
+    addTrackedListener(moduleListeners, document, "garden3d:ready", gardenReadyHandler, false, false);
   }
 })();

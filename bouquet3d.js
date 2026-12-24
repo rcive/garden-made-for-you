@@ -73,11 +73,15 @@
   /* ------------------------------------------------------------------------
      Runtime State
      ------------------------------------------------------------------------ */
+  var styleEl = null;
   var modalEl, stageEl, canvasEl, cardEl, cardStatsEl, cardTagEl, titleSubEl;
   var autoBtnEl, cardBtnEl, scene3TriggerEl;
   var wrapButtons = [];
   var isOpen = false;
   var contextLost = false;
+  var moduleInitialized = false;
+  var moduleDisposed = false;
+  var visibilityListenerBound = false;
   var wrapKey = "ivory";
   var autoSpin = true;
   var showCard = false;
@@ -102,14 +106,91 @@
   var pointers = new Map();
   var lastPinch = 0;
   var drawerObserver = null;
+  var observedDrawerEl = null;
   var drawerBodyObserver = null;
   var observedDrawerBody = null;
   var scene3Observer = null;
+  var observedScene3El = null;
+  var drawerOpenBtnEl = null;
+  var drawerOpenBtnHandler = null;
   var drawerRetryTimer = 0;
   var drawerRetryCount = 0;
+  var gardenReadyTimer1 = 0;
+  var gardenReadyTimer2 = 0;
+  var moduleListeners = [];
+  var stageListeners = [];
+  var ownedGeos = [];
+  var ownedMats = [];
+  var ownedTextures = [];
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function addTrackedListener(list, target, type, handler, options, capture) {
+    if (!target || typeof target.addEventListener !== "function" || !handler) return;
+    target.addEventListener(type, handler, options !== undefined ? options : !!capture);
+    list.push({
+      target: target,
+      type: type,
+      handler: handler,
+      capture: !!capture
+    });
+  }
+
+  function clearTrackedListeners(list) {
+    while (list.length > 0) {
+      var rec = list.pop();
+      if (rec && rec.target && typeof rec.target.removeEventListener === "function") {
+        try {
+          rec.target.removeEventListener(rec.type, rec.handler, rec.capture);
+        } catch (_) {}
+      }
+    }
+  }
+
+  function trackResource(list, res) {
+    if (res && list.indexOf(res) === -1) list.push(res);
+    return res;
+  }
+
+  function trackGeo(geo) { return trackResource(ownedGeos, geo); }
+  function trackMat(mat) { return trackResource(ownedMats, mat); }
+
+  function disposeUnique(res, seen) {
+    if (!res || seen.indexOf(res) !== -1) return;
+    seen.push(res);
+    if (typeof res.dispose === "function") {
+      try { res.dispose(); } catch (_) {}
+    }
+  }
+
+  function clearStagePointers() {
+    pointers.clear();
+    lastPinch = 0;
+    orbit.dragging = false;
+  }
+
+  function cancelLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  function clearDrawerTimers() {
+    if (drawerRetryTimer) {
+      clearInterval(drawerRetryTimer);
+      drawerRetryTimer = 0;
+    }
+    if (gardenReadyTimer1) {
+      clearTimeout(gardenReadyTimer1);
+      gardenReadyTimer1 = 0;
+    }
+    if (gardenReadyTimer2) {
+      clearTimeout(gardenReadyTimer2);
+      gardenReadyTimer2 = 0;
+    }
+  }
 
   function notify(msg, ms) {
     if (window.Garden3D && typeof window.Garden3D.showToast === "function") {
@@ -177,6 +258,7 @@
   function injectStyles() {
     if (document.getElementById("bq3d-style")) return;
     var style = document.createElement("style");
+    styleEl = style;
     style.id = "bq3d-style";
     style.textContent = [
       ".bq3d-modal{position:fixed;inset:0;z-index:970;display:flex;flex-direction:column;background:radial-gradient(circle at 50% 38%,#241928 0%,#110c16 72%);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .34s ease,visibility .34s ease;}",
@@ -217,9 +299,13 @@
     document.head.appendChild(style);
   }
 
+  function stopIsolationBubble(e) {
+    if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+  }
+
   function isolate(el) {
     ["touchstart", "touchmove", "touchend", "pointerdown", "pointermove", "pointerup"].forEach(function (ev) {
-      el.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+      addTrackedListener(moduleListeners, el, ev, stopIsolationBubble, { passive: true }, false);
     });
   }
 
@@ -284,24 +370,24 @@
       btn.innerHTML =
         '<span class="bq3d-swatch" style="background:' + hexCss(theme.outer) + '"></span>' +
         '<span>' + theme.label + '</span>';
-      btn.addEventListener("click", function () { setWrap(k); });
+      addTrackedListener(moduleListeners, btn, "click", function () { setWrap(k); }, false, false);
       wrapsRow.appendChild(btn);
       wrapButtons.push(btn);
     });
 
-    modalEl.querySelector(".bq3d-close").addEventListener("click", close);
-    modalEl.querySelector(".bq3d-card-close").addEventListener("click", function (e) {
+    addTrackedListener(moduleListeners, modalEl.querySelector(".bq3d-close"), "click", close, false, false);
+    addTrackedListener(moduleListeners, modalEl.querySelector(".bq3d-card-close"), "click", function (e) {
       e.stopPropagation();
       setCardVisible(false);
-    });
-    autoBtnEl.addEventListener("click", function () {
+    }, false, false);
+    addTrackedListener(moduleListeners, autoBtnEl, "click", function () {
       autoSpin = !autoSpin;
       autoBtnEl.classList.toggle("is-active", autoSpin);
-    });
-    cardBtnEl.addEventListener("click", function () {
+    }, false, false);
+    addTrackedListener(moduleListeners, cardBtnEl, "click", function () {
       setCardVisible(!showCard);
-    });
-    modalEl.querySelector("[data-bq-save]").addEventListener("click", saveSnapshot);
+    }, false, false);
+    addTrackedListener(moduleListeners, modalEl.querySelector("[data-bq-save]"), "click", saveSnapshot, false, false);
 
     isolate(modalEl);
     document.body.appendChild(modalEl);
@@ -312,24 +398,26 @@
     scene3TriggerEl.className = "bq3d-scene-trigger";
     scene3TriggerEl.innerHTML = "<span>💐</span><span>3D তোড়া ঘুরিয়ে দেখো</span>";
     isolate(scene3TriggerEl);
-    scene3TriggerEl.addEventListener("click", function (e) {
+    addTrackedListener(moduleListeners, scene3TriggerEl, "click", function (e) {
       e.stopPropagation();
       open();
-    });
+    }, false, false);
     document.body.appendChild(scene3TriggerEl);
 
-    window.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && isOpen) {
-        e.stopPropagation();
-        if (showCard) {
-          setCardVisible(false);
-        } else {
-          close();
-        }
-      }
-    }, true);
+    addTrackedListener(moduleListeners, window, "keydown", onWindowKeydown, true, true);
+    addTrackedListener(moduleListeners, window, "resize", handleResize, { passive: true }, false);
+  }
 
-    window.addEventListener("resize", handleResize, { passive: true });
+  function onWindowKeydown(e) {
+    if (moduleDisposed || !isOpen) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      if (showCard) {
+        setCardVisible(false);
+      } else {
+        close();
+      }
+    }
   }
 
   function hexCss(num) {
@@ -360,23 +448,23 @@
   function createAssetCache() {
     return {
       geos: {
-        roseInner: makeCurvedPetalGeo(0.075, 0.14, 14, -0.02),
-        roseOuter: makeCurvedPetalGeo(0.115, 0.19, 10, 0.035),
-        roseCore: new THREE.SphereGeometry(0.045, 8, 8),
-        tulip: makeCurvedPetalGeo(0.095, 0.24, 13, -0.05),
-        sunCenter: new THREE.CylinderGeometry(0.125, 0.11, 0.045, 16),
-        sunPetal: makeCurvedPetalGeo(0.045, 0.19, 3.0, 0.025),
-        lilyPetal: makeCurvedPetalGeo(0.082, 0.27, 6.5, 0.085),
-        lilyFilament: new THREE.CylinderGeometry(0.004, 0.004, 0.16, 4),
-        lavenderBud: new THREE.SphereGeometry(0.034, 6, 5),
-        daisyCore: new THREE.SphereGeometry(0.068, 10, 8),
-        daisyPetal: makeCurvedPetalGeo(0.038, 0.15, 2.5, 0.018),
-        marigoldPuff: new THREE.DodecahedronGeometry(0.058, 0)
+        roseInner: trackGeo(makeCurvedPetalGeo(0.075, 0.14, 14, -0.02)),
+        roseOuter: trackGeo(makeCurvedPetalGeo(0.115, 0.19, 10, 0.035)),
+        roseCore: trackGeo(new THREE.SphereGeometry(0.045, 8, 8)),
+        tulip: trackGeo(makeCurvedPetalGeo(0.095, 0.24, 13, -0.05)),
+        sunCenter: trackGeo(new THREE.CylinderGeometry(0.125, 0.11, 0.045, 16)),
+        sunPetal: trackGeo(makeCurvedPetalGeo(0.045, 0.19, 3.0, 0.025)),
+        lilyPetal: trackGeo(makeCurvedPetalGeo(0.082, 0.27, 6.5, 0.085)),
+        lilyFilament: trackGeo(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 4)),
+        lavenderBud: trackGeo(new THREE.SphereGeometry(0.034, 6, 5)),
+        daisyCore: trackGeo(new THREE.SphereGeometry(0.068, 10, 8)),
+        daisyPetal: trackGeo(makeCurvedPetalGeo(0.038, 0.15, 2.5, 0.018)),
+        marigoldPuff: trackGeo(new THREE.DodecahedronGeometry(0.058, 0))
       },
       mats: {
-        sunCenter: new THREE.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.9 }),
-        stamen: new THREE.MeshStandardMaterial({ color: 0xf4c254, roughness: 0.4 }),
-        daisyCore: new THREE.MeshStandardMaterial({ color: 0xf2b92a, roughness: 0.65 })
+        sunCenter: trackMat(new THREE.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.9 })),
+        stamen: trackMat(new THREE.MeshStandardMaterial({ color: 0xf4c254, roughness: 0.4 })),
+        daisyCore: trackMat(new THREE.MeshStandardMaterial({ color: 0xf2b92a, roughness: 0.65 }))
       },
       petalsByColor: {}
     };
@@ -384,14 +472,14 @@
 
   function getPetalMaterial(cache, colorHex) {
     if (!cache.petalsByColor[colorHex]) {
-      cache.petalsByColor[colorHex] = new THREE.MeshStandardMaterial({
+      cache.petalsByColor[colorHex] = trackMat(new THREE.MeshStandardMaterial({
         color: colorHex,
         roughness: 0.44,
         metalness: 0.02,
         emissive: colorHex,
         emissiveIntensity: 0.16,
         side: THREE.DoubleSide
-      });
+      }));
     }
     return cache.petalsByColor[colorHex];
   }
@@ -510,36 +598,36 @@
     var cache = createAssetCache();
     bouquetGroup = new THREE.Group();
 
-    var stemMat = new THREE.MeshStandardMaterial({ color: 0x2f5f3c, roughness: 0.78 });
-    var leafMat = new THREE.MeshStandardMaterial({ color: 0x45705a, roughness: 0.72, side: THREE.DoubleSide });
-    var breathMat = new THREE.MeshStandardMaterial({ color: 0xfffaf6, roughness: 0.5, emissive: 0x443b3a, emissiveIntensity: 0.25 });
+    var stemMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f5f3c, roughness: 0.78 }));
+    var leafMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x45705a, roughness: 0.72, side: THREE.DoubleSide }));
+    var breathMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfffaf6, roughness: 0.5, emissive: 0x443b3a, emissiveIntensity: 0.25 }));
 
-    outerWrapMat = new THREE.MeshStandardMaterial({
+    outerWrapMat = trackMat(new THREE.MeshStandardMaterial({
       color: theme.outer, roughness: 0.74, metalness: 0.04, emissive: theme.emissive, emissiveIntensity: 0.25, side: THREE.DoubleSide
-    });
-    innerWrapMat = new THREE.MeshStandardMaterial({
+    }));
+    innerWrapMat = trackMat(new THREE.MeshStandardMaterial({
       color: theme.inner, roughness: 0.85, side: THREE.DoubleSide
-    });
-    ribbonMat = new THREE.MeshStandardMaterial({
+    }));
+    ribbonMat = trackMat(new THREE.MeshStandardMaterial({
       color: theme.ribbon, roughness: 0.36, metalness: 0.16, emissive: theme.ribbon, emissiveIntensity: 0.14
-    });
+    }));
 
     // Outer pleated wrap cone (waist y = -1.245 @ r = 0.22, top rim avg y = +0.605)
-    var outerGeo = new THREE.CylinderGeometry(0.92, 0.22, 1.85, 36, 4, true);
+    var outerGeo = trackGeo(new THREE.CylinderGeometry(0.92, 0.22, 1.85, 36, 4, true));
     applyWrapRuffle(outerGeo, 1.85, 0.14);
     var outerCone = new THREE.Mesh(outerGeo, outerWrapMat);
     outerCone.position.y = -0.32;
     bouquetGroup.add(outerCone);
 
     // Matching tissue liner peeking gently (+0.035) above the outer collar all around
-    var innerGeo = new THREE.CylinderGeometry(0.84, 0.185, 1.72, 36, 4, true);
+    var innerGeo = trackGeo(new THREE.CylinderGeometry(0.84, 0.185, 1.72, 36, 4, true));
     applyWrapRuffle(innerGeo, 1.72, 0.14);
     var innerCone = new THREE.Mesh(innerGeo, innerWrapMat);
     innerCone.position.y = -0.22;
     bouquetGroup.add(innerCone);
 
     // Lower flared stem skirt handle meeting the ribbon waist cleanly (y = -1.24 to -1.82)
-    var handleGeo = new THREE.CylinderGeometry(0.215, 0.34, 0.58, 28, 2, true);
+    var handleGeo = trackGeo(new THREE.CylinderGeometry(0.215, 0.34, 0.58, 28, 2, true));
     var hPos = handleGeo.attributes.position;
     for (var hi = 0; hi < hPos.count; hi++) {
       var hy = hPos.getY(hi);
@@ -557,7 +645,7 @@
     bouquetGroup.add(handleSkirt);
 
     // Stems visible below the flared handle skirt (y = -1.19 to -1.97)
-    var sGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.78, 6);
+    var sGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.78, 6));
     for (var st = 0; st < 7; st++) {
       var sta = (st / 7) * Math.PI * 2;
       var stem = new THREE.Mesh(sGeo, stemMat);
@@ -567,17 +655,17 @@
     }
 
     // Satin ribbon collar + double-loop bow + draped trailing tails seated OUTSIDE waist (y = -1.24)
-    var band = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.048, 14, 32), ribbonMat);
+    var band = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.048, 14, 32)), ribbonMat);
     band.rotation.x = Math.PI / 2;
     band.position.y = -1.24;
     bouquetGroup.add(band);
 
     var bowGrp = new THREE.Group();
     bowGrp.position.set(0, -1.24, 0.28);
-    var knot = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), ribbonMat);
+    var knot = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.068, 10, 8)), ribbonMat);
     knot.scale.set(1.15, 0.85, 0.85);
     bowGrp.add(knot);
-    var loopGeo = new THREE.TorusGeometry(0.135, 0.036, 10, 20);
+    var loopGeo = trackGeo(new THREE.TorusGeometry(0.135, 0.036, 10, 20));
     [-1, 1].forEach(function (side) {
       var loop = new THREE.Mesh(loopGeo, ribbonMat);
       loop.scale.set(1.25, 0.72, 0.48);
@@ -591,7 +679,7 @@
         new THREE.Vector3(side * 0.13, -0.24, 0.06),
         new THREE.Vector3(side * 0.22, -0.46, 0.09)
       ]);
-      var tail = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.026, 6, false), ribbonMat);
+      var tail = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 12, 0.026, 6, false)), ribbonMat);
       tail.scale.z = 0.45;
       bowGrp.add(tail);
     });
@@ -600,7 +688,7 @@
     // Arrange collected blooms (or sample preview pulled from GardenCatalog)
     var items = prog.flowers.length ? prog.flowers : getSamplePreview();
     var goldenAngle = 2.3999632;
-    var leafGeo = new THREE.CircleGeometry(0.13, 10);
+    var leafGeo = trackGeo(new THREE.CircleGeometry(0.13, 10));
     leafGeo.scale(0.65, 1.35, 1);
 
     items.forEach(function (fl, idx) {
@@ -613,7 +701,7 @@
       var fy = 0.74 + (1 - frac) * 0.32 + (fl.species === "lavender" ? 0.06 : 0);
 
       var stemLen = fy + 0.62;
-      var fStem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, stemLen, 5), stemMat);
+      var fStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.014, 0.018, stemLen, 5)), stemMat);
       fStem.position.set(fx * 0.55, fy - stemLen * 0.5, fz * 0.55);
       fStem.rotation.set(fz * 0.38, 0, -fx * 0.38);
       bouquetGroup.add(fStem);
@@ -629,7 +717,7 @@
     });
 
     // Eucalyptus sprigs & delicate baby's breath filler around rim
-    var bbGeo = new THREE.SphereGeometry(0.024, 6, 5);
+    var bbGeo = trackGeo(new THREE.SphereGeometry(0.024, 6, 5));
     for (var e = 0; e < 14; e++) {
       var ea = (e / 14) * Math.PI * 2 + 0.15;
       var leaf = new THREE.Mesh(leafGeo, leafMat);
@@ -655,11 +743,12 @@
       spPos[sp * 3 + 1] = -1.4 + Math.random() * 2.9;
       spPos[sp * 3 + 2] = Math.sin(spAngle) * sr;
     }
-    var spGeo = new THREE.BufferGeometry();
+    var spGeo = trackGeo(new THREE.BufferGeometry());
     spGeo.setAttribute("position", new THREE.BufferAttribute(spPos, 3));
-    sparklePts = new THREE.Points(spGeo, new THREE.PointsMaterial({
+    var spMat = trackMat(new THREE.PointsMaterial({
       color: 0xf6dfc6, size: 0.036, transparent: true, opacity: 0.72
     }));
+    sparklePts = new THREE.Points(spGeo, spMat);
     scene.add(sparklePts);
   }
 
@@ -667,6 +756,10 @@
      WebGL Lifecycle (Lazy Init on Open · Clean Dispose on Close)
      ------------------------------------------------------------------------ */
   function startViewer() {
+    if (moduleDisposed || !stageEl) return false;
+    if (renderer || scene || canvasEl || rafId || visibilityListenerBound || stageListeners.length) {
+      stopViewer();
+    }
     contextLost = false;
 
     if (!getCatalog() && !warnedMissingCatalog) {
@@ -678,123 +771,179 @@
     var totalF = prog.totalFlowers || 0;
     var totalN = prog.totalNotes || 0;
 
-    titleSubEl.textContent = prog.count > 0
-      ? prog.count + "/" + totalF + "টি ফুল · " + prog.notes + "/" + totalN + "টি চিঠি"
-      : "প্রিভিউ তোড়া (বাগান থেকে ফুল তুললে এখানে যোগ হবে)";
-    cardTagEl.textContent = (totalF > 0 && prog.count >= totalF)
-      ? "Complete · " + prog.count + "/" + totalF + " Blooms"
-      : "For Fatema";
-    cardStatsEl.textContent = "ফুল " + prog.count + "/" + totalF +
-      " · চিঠি " + prog.notes + "/" + totalN +
-      (prog.wishes ? " · ইচ্ছে " + prog.wishes : "");
+    if (titleSubEl) {
+      titleSubEl.textContent = prog.count > 0
+        ? prog.count + "/" + totalF + "টি ফুল · " + prog.notes + "/" + totalN + "টি চিঠি"
+        : "প্রিভিউ তোড়া (বাগান থেকে ফুল তুললে এখানে যোগ হবে)";
+    }
+    if (cardTagEl) {
+      cardTagEl.textContent = (totalF > 0 && prog.count >= totalF)
+        ? "Complete · " + prog.count + "/" + totalF + " Blooms"
+        : "For Fatema";
+    }
+    if (cardStatsEl) {
+      cardStatsEl.textContent = "ফুল " + prog.count + "/" + totalF +
+        " · চিঠি " + prog.notes + "/" + totalN +
+        (prog.wishes ? " · ইচ্ছে " + prog.wishes : "");
+    }
 
     setCardVisible(showCard);
     applyWrapThemeBg();
 
-    canvasEl = document.createElement("canvas");
-    stageEl.insertBefore(canvasEl, stageEl.firstChild);
+    try {
+      canvasEl = document.createElement("canvas");
+      stageEl.insertBefore(canvasEl, stageEl.firstChild);
 
-    canvasEl.addEventListener("webglcontextlost", onContextLost, false);
-    canvasEl.addEventListener("webglcontextrestored", onContextRestored, false);
+      canvasEl.addEventListener("webglcontextlost", onContextLost, false);
+      canvasEl.addEventListener("webglcontextrestored", onContextRestored, false);
+      if (!visibilityListenerBound) {
+        document.addEventListener("visibilitychange", onVisibilityChange, false);
+        visibilityListenerBound = true;
+      }
 
-    var w = stageEl.clientWidth || window.innerWidth;
-    var h = Math.max(1, stageEl.clientHeight || 420);
-    var aspect = w / h;
+      var w = stageEl.clientWidth || window.innerWidth;
+      var h = Math.max(1, stageEl.clientHeight || 420);
+      var aspect = w / h;
 
-    var isMobileBouquet = (window.matchMedia && window.matchMedia("(max-width: 768px), (pointer: coarse)").matches) || window.innerWidth <= 768;
-    renderer = new THREE.WebGLRenderer({
-      canvas: canvasEl,
-      antialias: !isMobileBouquet,
-      alpha: true,
-      powerPreference: "high-performance"
-    });
-    renderer.outputEncoding = THREE.sRGBEncoding;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileBouquet ? 1 : 1.75));
-    renderer.setSize(w, h, false);
+      var mem = (typeof navigator.deviceMemory === "number" && navigator.deviceMemory > 0) ? navigator.deviceMemory : null;
+      var cores = (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency > 0) ? navigator.hardwareConcurrency : null;
+      var isLowEndBouquet = (mem !== null && mem <= 2) || (cores !== null && cores <= 2) || (mem !== null && cores !== null && mem <= 3 && cores <= 4);
 
-    scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(40, aspect, 0.1, 30);
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvasEl,
+        antialias: !isLowEndBouquet,
+        alpha: true,
+        powerPreference: "high-performance"
+      });
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowEndBouquet ? 1.0 : 1.75));
+      renderer.setSize(w, h, false);
 
-    scene.add(new THREE.HemisphereLight(0xfff1e6, 0x3b2a3e, 0.85));
-    var key = new THREE.DirectionalLight(0xfff0dd, 1.25);
-    key.position.set(3.2, 4.6, 3.8);
-    scene.add(key);
-    var rim = new THREE.DirectionalLight(0xf6b6cb, 0.65);
-    rim.position.set(-3.4, 2.5, -2.8);
-    scene.add(rim);
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(40, aspect, 0.1, 30);
 
-    buildBouquetScene(prog);
-    bindStageInputs();
+      scene.add(new THREE.HemisphereLight(0xfff1e6, 0x3b2a3e, 0.85));
+      var key = new THREE.DirectionalLight(0xfff0dd, 1.25);
+      key.position.set(3.2, 4.6, 3.8);
+      scene.add(key);
+      var rim = new THREE.DirectionalLight(0xf6b6cb, 0.65);
+      rim.position.set(-3.4, 2.5, -2.8);
+      scene.add(rim);
 
-    var initialDist = aspect < 0.75 ? 5.55 : 4.95;
-    orbit.yaw = 0.35;
-    orbit.targetYaw = 0.35;
-    orbit.pitch = 0.28;
-    orbit.targetPitch = 0.28;
-    orbit.dist = initialDist;
-    orbit.targetDist = initialDist;
+      buildBouquetScene(prog);
+      bindStageInputs();
 
-    lastTime = performance.now();
-    loop(lastTime);
+      var initialDist = aspect < 0.75 ? 5.55 : 4.95;
+      orbit.yaw = 0.35;
+      orbit.targetYaw = 0.35;
+      orbit.pitch = 0.28;
+      orbit.targetPitch = 0.28;
+      orbit.dist = initialDist;
+      orbit.targetDist = initialDist;
+
+      elapsed = 0;
+      lastTime = performance.now();
+      if (!document.hidden) loop(lastTime);
+      return true;
+    } catch (err) {
+      console.warn("[Bouquet3D] Failed to initialize 3D bouquet viewer:", err);
+      stopViewer();
+      notify("3D তোড়া চালু করা যায়নি, একটু পরে আবার চেষ্টা করো", 2600);
+      return false;
+    }
+  }
+
+  function onVisibilityChange() {
+    if (moduleDisposed || !isOpen) return;
+    if (document.hidden) {
+      clearStagePointers();
+      cancelLoop();
+    } else if (renderer && !contextLost) {
+      lastTime = performance.now();
+      cancelLoop();
+      loop(lastTime);
+    }
   }
 
   function onContextLost(e) {
-    e.preventDefault();
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
     contextLost = true;
-    cancelAnimationFrame(rafId);
+    cancelLoop();
+    clearStagePointers();
     notify("3D ভিউ সাময়িকভাবে বন্ধ হয়েছে, একটু অপেক্ষা করো…", 2600);
   }
 
   function onContextRestored() {
-    if (!isOpen) return;
+    if (moduleDisposed || !isOpen) return;
     contextLost = false;
     stopViewer();
-    startViewer();
+    if (!startViewer()) {
+      isOpen = false;
+      if (modalEl) modalEl.classList.remove("is-open");
+    }
   }
 
   function stopViewer() {
-    cancelAnimationFrame(rafId);
-    pointers.clear();
-    lastPinch = 0;
-    orbit.dragging = false;
+    cancelLoop();
+    clearStagePointers();
+    clearTrackedListeners(stageListeners);
 
-    if (canvasEl) {
-      canvasEl.removeEventListener("webglcontextlost", onContextLost, false);
-      canvasEl.removeEventListener("webglcontextrestored", onContextRestored, false);
+    if (visibilityListenerBound) {
+      document.removeEventListener("visibilitychange", onVisibilityChange, false);
+      visibilityListenerBound = false;
     }
 
+    if (canvasEl) {
+      try { canvasEl.removeEventListener("webglcontextlost", onContextLost, false); } catch (_) {}
+      try { canvasEl.removeEventListener("webglcontextrestored", onContextRestored, false); } catch (_) {}
+    }
+
+    var seenRes = [];
+    for (var gIdx = 0; gIdx < ownedGeos.length; gIdx++) {
+      disposeUnique(ownedGeos[gIdx], seenRes);
+    }
+    ownedGeos.length = 0;
+
+    for (var mIdx = 0; mIdx < ownedMats.length; mIdx++) {
+      disposeUnique(ownedMats[mIdx], seenRes);
+    }
+    ownedMats.length = 0;
+
+    for (var tIdx = 0; tIdx < ownedTextures.length; tIdx++) {
+      disposeUnique(ownedTextures[tIdx], seenRes);
+    }
+    ownedTextures.length = 0;
+
     if (scene) {
-      var disposedGeos = new Set();
-      var disposedMats = new Set();
       scene.traverse(function (obj) {
-        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
-          disposedGeos.add(obj.geometry);
-          obj.geometry.dispose();
-        }
+        if (obj.geometry) disposeUnique(obj.geometry, seenRes);
         if (obj.material) {
           var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach(function (m) {
-            if (m && !disposedMats.has(m)) {
-              disposedMats.add(m);
-              m.dispose();
-            }
-          });
+          for (var mi = 0; mi < mats.length; mi++) {
+            disposeUnique(mats[mi], seenRes);
+          }
         }
       });
+      while (scene.children.length > 0) {
+        scene.remove(scene.children[0]);
+      }
     }
 
     if (renderer) {
-      renderer.dispose();
+      try { renderer.dispose(); } catch (_) {}
       if (!contextLost && typeof renderer.forceContextLoss === "function") {
         try { renderer.forceContextLoss(); } catch (_) {}
       }
     }
 
-    if (canvasEl && canvasEl.parentNode) canvasEl.parentNode.removeChild(canvasEl);
+    if (canvasEl && canvasEl.parentNode) {
+      canvasEl.parentNode.removeChild(canvasEl);
+    }
     renderer = scene = camera = bouquetGroup = sparklePts = canvasEl = null;
     outerWrapMat = innerWrapMat = ribbonMat = null;
+    elapsed = 0;
     contextLost = false;
   }
 
@@ -824,17 +973,23 @@
   }
 
   function bindStageInputs() {
-    canvasEl.addEventListener("pointerdown", function (e) {
+    clearTrackedListeners(stageListeners);
+    var activeCanvas = canvasEl;
+    if (!activeCanvas) return;
+
+    function onPointerDown(e) {
+      if (moduleDisposed || !isOpen || canvasEl !== activeCanvas) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       orbit.dragging = true;
-      try { canvasEl.setPointerCapture(e.pointerId); } catch (_) {}
+      try { activeCanvas.setPointerCapture(e.pointerId); } catch (_) {}
       if (pointers.size === 2) {
         var pts = Array.from(pointers.values());
         lastPinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       }
-    });
+    }
 
-    canvasEl.addEventListener("pointermove", function (e) {
+    function onPointerMove(e) {
+      if (moduleDisposed || !isOpen || canvasEl !== activeCanvas) return;
       if (!pointers.has(e.pointerId)) return;
       var prev = pointers.get(e.pointerId);
       var dx = e.clientX - prev.x;
@@ -852,26 +1007,39 @@
         }
         lastPinch = pd;
       }
-    });
+    }
 
-    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (ev) {
-      canvasEl.addEventListener(ev, function (e) {
-        pointers.delete(e.pointerId);
-        if (pointers.size < 2) lastPinch = 0;
-        if (pointers.size === 0) orbit.dragging = false;
-      });
-    });
+    function onPointerEnd(e) {
+      if (canvasEl !== activeCanvas) return;
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) lastPinch = 0;
+      if (pointers.size === 0) orbit.dragging = false;
+    }
 
-    canvasEl.addEventListener("wheel", function (e) {
+    function onWheel(e) {
+      if (moduleDisposed || !isOpen || canvasEl !== activeCanvas) return;
       e.preventDefault();
       orbit.targetDist = clamp(orbit.targetDist + e.deltaY * 0.0032, 2.45, 7.2);
-    }, { passive: false });
+    }
+
+    addTrackedListener(stageListeners, activeCanvas, "pointerdown", onPointerDown, false, false);
+    addTrackedListener(stageListeners, activeCanvas, "pointermove", onPointerMove, false, false);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (ev) {
+      addTrackedListener(stageListeners, activeCanvas, ev, onPointerEnd, false, false);
+    });
+    addTrackedListener(stageListeners, activeCanvas, "wheel", onWheel, { passive: false }, false);
   }
 
   function loop(now) {
-    if (!isOpen || !renderer || contextLost) return;
+    if (moduleDisposed || !isOpen || !renderer || !camera || !scene || contextLost) {
+      rafId = 0;
+      return;
+    }
+    if (document.hidden) {
+      rafId = 0;
+      return;
+    }
     rafId = requestAnimationFrame(loop);
-    if (document.hidden) return;
 
     var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
     lastTime = now;
@@ -896,7 +1064,7 @@
   }
 
   function handleResize() {
-    if (!isOpen || !renderer || !camera || !stageEl) return;
+    if (moduleDisposed || !isOpen || !renderer || !camera || !stageEl) return;
     var w = stageEl.clientWidth || window.innerWidth;
     var h = Math.max(1, stageEl.clientHeight || 420);
     camera.aspect = w / h;
@@ -905,7 +1073,9 @@
   }
 
   function saveSnapshot() {
-    if (!renderer || !scene || !camera || !canvasEl || contextLost) return;
+    if (moduleDisposed || !renderer || !scene || !camera || !canvasEl || contextLost) return;
+    var out = null;
+    var a = null;
     try {
       renderer.render(scene, camera);
 
@@ -914,10 +1084,14 @@
       if (!w || !h) return;
 
       var t = WRAP_THEMES[wrapKey] || WRAP_THEMES.ivory;
-      var out = document.createElement("canvas");
+      out = document.createElement("canvas");
       out.width = w;
       out.height = h;
       var ctx = out.getContext("2d");
+      if (!ctx) {
+        notify("ছবি সেভ করা যায়নি, আবার চেষ্টা করো", 2200);
+        return;
+      }
 
       var grad = ctx.createRadialGradient(w * 0.5, h * 0.38, 0, w * 0.5, h * 0.38, Math.max(w, h) * 0.72);
       grad.addColorStop(0, t.bgTop);
@@ -927,68 +1101,121 @@
       ctx.drawImage(canvasEl, 0, 0, w, h);
 
       var url = out.toDataURL("image/png");
-      var a = document.createElement("a");
+      a = document.createElement("a");
       a.href = url;
       a.download = "garden-bouquet.png";
       document.body.appendChild(a);
       a.click();
-      document.body.removeChild(a);
       notify("তোড়ার ছবি সেভ হয়েছে 📸", 2000);
     } catch (_) {
       notify("ছবি সেভ করা যায়নি, আবার চেষ্টা করো", 2200);
+    } finally {
+      if (a && a.parentNode) {
+        try { a.parentNode.removeChild(a); } catch (_) {}
+      }
+      if (out) {
+        out.width = 0;
+        out.height = 0;
+      }
     }
   }
 
   function open() {
     if (isOpen) return;
-    buildDOM();
+    if (!initModule()) return;
     isOpen = true;
-    modalEl.classList.add("is-open");
-    startViewer();
+    if (modalEl) modalEl.classList.add("is-open");
+    if (!startViewer()) {
+      isOpen = false;
+      if (modalEl) modalEl.classList.remove("is-open");
+    }
   }
 
   function close() {
-    if (!isOpen) return;
     isOpen = false;
-    modalEl.classList.remove("is-open");
+    if (modalEl) modalEl.classList.remove("is-open");
     stopViewer();
   }
 
   /* ------------------------------------------------------------------------
      Auto-Connect to interactions3d.js Drawer & Scene 03 (Zero Race Condition)
      ------------------------------------------------------------------------ */
+  function cleanupDrawerButton(removeFromDom) {
+    if (drawerOpenBtnEl) {
+      if (drawerOpenBtnHandler) {
+        try { drawerOpenBtnEl.removeEventListener("click", drawerOpenBtnHandler, false); } catch (_) {}
+      }
+      if (removeFromDom && drawerOpenBtnEl.parentNode) {
+        drawerOpenBtnEl.parentNode.removeChild(drawerOpenBtnEl);
+      }
+    }
+    drawerOpenBtnEl = null;
+    drawerOpenBtnHandler = null;
+  }
+
   function injectDrawerButton(drawer) {
-    if (!drawer || !drawer.classList.contains("is-open")) return;
+    if (moduleDisposed || !drawer || !drawer.classList.contains("is-open")) return;
     var actions = drawer.querySelector(".g3d-bq-actions");
-    if (!actions || actions.querySelector("[data-bq3d-open]")) return;
+    if (!actions) return;
+    var existing = actions.querySelector("[data-bq3d-open]");
+    if (existing) return;
+    if (drawerOpenBtnEl) {
+      cleanupDrawerButton(false);
+    }
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "g3d-bq-secondary";
     btn.setAttribute("data-bq3d-open", "1");
     btn.textContent = "💐 3D তোড়া দেখো";
-    btn.addEventListener("click", function () {
+    var onBtnClick = function () {
+      if (moduleDisposed) return;
       drawer.classList.remove("is-open");
       open();
-    });
+    };
+    btn.addEventListener("click", onBtnClick, false);
+    drawerOpenBtnEl = btn;
+    drawerOpenBtnHandler = onBtnClick;
     actions.insertBefore(btn, actions.firstChild);
   }
 
   function ensureDrawerBodyObserver(drawer) {
+    if (moduleDisposed || !drawer) return;
     var bodyEl = drawer.querySelector(".g3d-bq-body");
-    if (!bodyEl || bodyEl === observedDrawerBody) return;
+    if (!bodyEl) {
+      if (drawerBodyObserver) {
+        drawerBodyObserver.disconnect();
+        drawerBodyObserver = null;
+      }
+      observedDrawerBody = null;
+      return;
+    }
+    if (bodyEl === observedDrawerBody && drawerBodyObserver) return;
     if (drawerBodyObserver) drawerBodyObserver.disconnect();
     observedDrawerBody = bodyEl;
     drawerBodyObserver = new MutationObserver(function () {
+      if (moduleDisposed) return;
       injectDrawerButton(drawer);
     });
     drawerBodyObserver.observe(bodyEl, { childList: true });
   }
 
   function tryAttachDrawer() {
+    if (moduleDisposed) return false;
     var drawer = document.querySelector(".g3d-bq-drawer");
     if (!drawer) return false;
-    if (!drawerObserver) {
+    if (drawer !== observedDrawerEl || !drawerObserver) {
+      if (drawerObserver) {
+        drawerObserver.disconnect();
+        drawerObserver = null;
+      }
+      if (drawerBodyObserver) {
+        drawerBodyObserver.disconnect();
+        drawerBodyObserver = null;
+      }
+      observedDrawerBody = null;
+      observedDrawerEl = drawer;
       drawerObserver = new MutationObserver(function () {
+        if (moduleDisposed) return;
         ensureDrawerBodyObserver(drawer);
         injectDrawerButton(drawer);
       });
@@ -1004,9 +1231,14 @@
   }
 
   function scheduleDrawerAttach() {
-    if (tryAttachDrawer() || drawerRetryTimer) return;
+    if (moduleDisposed || tryAttachDrawer() || drawerRetryTimer) return;
     drawerRetryCount = 0;
     drawerRetryTimer = setInterval(function () {
+      if (moduleDisposed) {
+        clearInterval(drawerRetryTimer);
+        drawerRetryTimer = 0;
+        return;
+      }
       drawerRetryCount += 1;
       if (tryAttachDrawer() || drawerRetryCount >= 40) {
         clearInterval(drawerRetryTimer);
@@ -1016,10 +1248,18 @@
   }
 
   function watchScene3() {
+    if (moduleDisposed) return;
     var s3 = document.getElementById("scene-3");
-    if (!s3 || !scene3TriggerEl || scene3Observer) return;
+    if (!s3 || !scene3TriggerEl) return;
+    if (s3 === observedScene3El && scene3Observer) return;
+    if (scene3Observer) {
+      scene3Observer.disconnect();
+      scene3Observer = null;
+    }
+    observedScene3El = s3;
 
     function sync() {
+      if (moduleDisposed || !scene3TriggerEl) return;
       scene3TriggerEl.classList.toggle("is-visible", s3.classList.contains("is-active"));
     }
     scene3Observer = new MutationObserver(sync);
@@ -1027,21 +1267,107 @@
     sync();
   }
 
-  injectStyles();
-  buildDOM();
-  scheduleDrawerAttach();
-  watchScene3();
+  function onGardenReady() {
+    if (moduleDisposed) return;
+    if (gardenReadyTimer1) {
+      clearTimeout(gardenReadyTimer1);
+      gardenReadyTimer1 = 0;
+    }
+    if (gardenReadyTimer2) {
+      clearTimeout(gardenReadyTimer2);
+      gardenReadyTimer2 = 0;
+    }
+    gardenReadyTimer1 = setTimeout(function () {
+      gardenReadyTimer1 = 0;
+      if (moduleDisposed) return;
+      scheduleDrawerAttach();
+    }, 150);
+    gardenReadyTimer2 = setTimeout(function () {
+      gardenReadyTimer2 = 0;
+      if (moduleDisposed) return;
+      tryAttachDrawer();
+    }, 600);
+  }
 
-  // Retry attaching immediately if garden3d:ready fires after us
-  document.addEventListener("garden3d:ready", function () {
-    setTimeout(scheduleDrawerAttach, 150);
-    setTimeout(tryAttachDrawer, 600);
-  });
+  function onPageHide(e) {
+    if (e && e.persisted) return;
+    dispose();
+  }
+
+  function initModule() {
+    if (moduleInitialized && !moduleDisposed && modalEl) return true;
+    moduleDisposed = false;
+    moduleInitialized = true;
+    try {
+      injectStyles();
+      buildDOM();
+      scheduleDrawerAttach();
+      watchScene3();
+      addTrackedListener(moduleListeners, document, "garden3d:ready", onGardenReady, false, false);
+      addTrackedListener(moduleListeners, window, "pagehide", onPageHide, false, false);
+      return true;
+    } catch (err) {
+      if (typeof console !== "undefined" && typeof console.warn === "function") {
+        console.warn("[Bouquet3D] Failed to initialize module:", err);
+      }
+      dispose();
+      return false;
+    }
+  }
+
+  function dispose() {
+    if (moduleDisposed) return;
+    moduleDisposed = true;
+    moduleInitialized = false;
+    isOpen = false;
+
+    clearDrawerTimers();
+
+    if (drawerObserver) {
+      drawerObserver.disconnect();
+      drawerObserver = null;
+    }
+    observedDrawerEl = null;
+
+    if (drawerBodyObserver) {
+      drawerBodyObserver.disconnect();
+      drawerBodyObserver = null;
+    }
+    observedDrawerBody = null;
+
+    if (scene3Observer) {
+      scene3Observer.disconnect();
+      scene3Observer = null;
+    }
+    observedScene3El = null;
+
+    stopViewer();
+    cleanupDrawerButton(true);
+    clearTrackedListeners(moduleListeners);
+
+    if (modalEl && modalEl.parentNode) {
+      modalEl.parentNode.removeChild(modalEl);
+    }
+    if (scene3TriggerEl && scene3TriggerEl.parentNode) {
+      scene3TriggerEl.parentNode.removeChild(scene3TriggerEl);
+    }
+    if (styleEl && styleEl.parentNode) {
+      styleEl.parentNode.removeChild(styleEl);
+    }
+
+    wrapButtons.length = 0;
+    styleEl = null;
+    modalEl = stageEl = cardEl = cardStatsEl = cardTagEl = titleSubEl = null;
+    autoBtnEl = cardBtnEl = scene3TriggerEl = null;
+  }
+
+  initModule();
 
   window.Bouquet3D = {
     open: open,
     close: close,
     setWrap: setWrap,
-    isOpen: function () { return isOpen; }
+    isOpen: function () { return isOpen; },
+    dispose: dispose
   };
 })();

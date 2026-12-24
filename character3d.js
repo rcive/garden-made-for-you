@@ -665,7 +665,10 @@
   function updateGlbFallbackMotion(dt, windTime) {
     if (!glbWrap) return;
 
-    var hasLocoClip = !!(mixer && (actions.walk || actions.run || actions.idle));
+    var hasIdleClip = !!(mixer && actions.idle);
+    var hasRunClip = !!(mixer && actions.run);
+    var hasWalkClip = !!(mixer && actions.walk);
+    var hasActiveMoveClip = (anim.runBlend > 0.42 && hasRunClip) || (anim.moveBlend > 0.14 && (hasWalkClip || hasRunClip));
     var hasPickClip = !!(mixer && actions.pick);
     var hasJoyClip = !!(mixer && actions.joy);
 
@@ -681,15 +684,19 @@
     var rotZ = 0;
     var scY = 1;
 
-    // Gentle idle breathing + walk bounce if no embedded walk/idle clips exist
-    if (!hasLocoClip) {
+    // Keep native GLB idle breathing when an idle clip exists, while still
+    // applying subtle procedural bob/lean/bank when no walk/run clip is active.
+    if (!hasIdleClip) {
       var idleBreath = Math.sin(anim.breath) * 0.008 * (1 - m * 0.7);
-      var bob = Math.abs(Math.sin(c)) * lerp(0.032, 0.068, r) * m;
-      posY += bob;
       scY = 1.0 + idleBreath;
-      rotX += lerp(0, 0.075, m) + r * 0.065;
-      rotZ += clamp(-anim.turnVel * 0.03, -0.12, 0.12) + Math.sin(c) * 0.025 * m;
-      rotY += Math.sin(c) * 0.045 * m + Math.sin(windTime * 0.4) * 0.025 * (1 - m);
+      rotY += Math.sin(windTime * 0.4) * 0.025 * (1 - m);
+    }
+    if (!hasActiveMoveClip && m > 0.01) {
+      var bob = Math.abs(Math.sin(c)) * lerp(0.028, 0.058, r) * m;
+      posY += bob;
+      rotX += lerp(0, 0.065, m) + r * 0.055;
+      rotZ += clamp(-anim.turnVel * 0.026, -0.10, 0.10) + Math.sin(c) * 0.02 * m;
+      rotY += Math.sin(c) * 0.036 * m;
     }
 
     // One-shot dip / twirl if matching clip is absent
@@ -815,7 +822,7 @@
      GLB Character Loader (assets/fatema.glb + PBR Texture Safety)
      ------------------------------------------------------------------------ */
   function playGlbAction(name, loopFlag) {
-    if (!actions[name] || activeActionName === name) return;
+    if (!actions[name] || (loopFlag && activeActionName === name)) return;
     var next = actions[name];
     next.reset();
     next.setLoop(loopFlag ? THREE.LoopRepeat : THREE.LoopOnce, loopFlag ? Infinity : 1);
@@ -983,23 +990,60 @@
           mode = "glb";
 
           var clipNames = [];
+          var mapped = {};
           if (gltf.animations && gltf.animations.length) {
             mixer = new THREE.AnimationMixer(glbRoot);
+            var badLocoRe = /runstop|run_stop|walkstop|walk_stop|combat|viseme|vsm|(?:^|[_-])(stop|start|end|land|fall|jump|atk|attack|block|throw|thrown|hit|rct|react|gpound|electro|carbonite|wobble|brute|ewok|cap|shield|weapon|dual|invisible|unused)(?:$|[_-]|\d)/;
+            var transitionRe = /active2passive|passive2active|2passive|2active|to_active|to_passive|active_to_passive|passive_to_active|transition/;
+            var idleCandidates = [];
+            var pickBest = function (list, re, excludeRe) {
+              for (var ci = 0; ci < list.length; ci++) {
+                var cItem = list[ci];
+                var nm = (cItem.name || "").toLowerCase();
+                if (excludeRe && excludeRe.test(nm)) continue;
+                if (re.test(nm)) return cItem;
+              }
+              return null;
+            };
+
             gltf.animations.forEach(function (clip) {
               clipNames.push(clip.name);
-              var n = clip.name.toLowerCase();
-              if (!actions.idle && /idle|stand|breath/.test(n)) actions.idle = mixer.clipAction(clip);
-              else if (!actions.run && /run|jog|sprint/.test(n)) actions.run = mixer.clipAction(clip);
-              else if (!actions.walk && /walk|stroll/.test(n)) actions.walk = mixer.clipAction(clip);
-              else if (!actions.pick && /pick|gather|crouch|bend/.test(n)) actions.pick = mixer.clipAction(clip);
-              else if (!actions.interact && /interact|wave|use/.test(n)) actions.interact = mixer.clipAction(clip);
-              else if (!actions.joy && /joy|happy|twirl|dance|celebrate/.test(n)) actions.joy = mixer.clipAction(clip);
+              var n = (clip.name || "").toLowerCase();
+              if (/idle|stand|breath/.test(n) && !transitionRe.test(n) && !badLocoRe.test(n)) {
+                var score = 1;
+                if (/idle.*passive/.test(n)) score = 4;
+                else if (/idle.*active$/.test(n)) score = 3;
+                else if (/(?:^|[_-])idle(?:$|[_-]|\d)/.test(n) && !/specific/.test(n)) score = 2;
+                idleCandidates.push({ clip: clip, score: score });
+              }
             });
+
+            if (idleCandidates.length) {
+              idleCandidates.sort(function (a, b) { return b.score - a.score; });
+              actions.idle = mixer.clipAction(idleCandidates[0].clip);
+              mapped.idle = idleCandidates[0].clip.name;
+            }
+
+            var walkClip = pickBest(gltf.animations, /(?:^|[_-])(walk|stroll)(?:$|[_-]|loop|\d)/, badLocoRe);
+            if (walkClip) { actions.walk = mixer.clipAction(walkClip); mapped.walk = walkClip.name; }
+
+            var runClip = pickBest(gltf.animations, /(?:^|[_-])(run|jog|sprint)(?:$|[_-]|loop|\d)/, badLocoRe);
+            if (runClip) { actions.run = mixer.clipAction(runClip); mapped.run = runClip.name; }
+
+            var pickClip = pickBest(gltf.animations, /(?:^|[_-])(pick|pickup|gather|crouch|bend)(?:$|[_-]|\d)/, badLocoRe);
+            if (pickClip) { actions.pick = mixer.clipAction(pickClip); mapped.pick = pickClip.name; }
+
+            var interactClip = pickBest(gltf.animations, /(?:^|[_-])(interact|wave|greet|bow|use)(?:$|[_-]|\d)/, badLocoRe);
+            if (interactClip) { actions.interact = mixer.clipAction(interactClip); mapped.interact = interactClip.name; }
+
+            var joyClip = pickBest(gltf.animations, /(?:^|[_-])(joy|happy|twirl|dance|celebrate|cheer)(?:$|[_-]|\d)/, badLocoRe);
+            if (joyClip) { actions.joy = mixer.clipAction(joyClip); mapped.joy = joyClip.name; }
+
             if (actions.idle) playGlbAction("idle", true);
             else if (actions.walk) playGlbAction("walk", true);
           }
 
-          console.log("[Character3D] GLB loaded:", url, "| Height scaled:", sc.toFixed(3), "| Clips:", clipNames);
+          console.log("[Character3D] GLB loaded:", url, "| Height scaled:", sc.toFixed(3), "| Clips:", clipNames.length, "| Mapped:", mapped);
 
           lastSyncedMood = "";
           lastSyncedMode = "";

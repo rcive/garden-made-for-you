@@ -16,8 +16,9 @@
   /* ------------------------------------------------------------------------
      World Layout Constants (shared with character3d.js & interactions3d.js)
      ------------------------------------------------------------------------ */
-  var WORLD_LIMIT = 47.4;
-  var FENCE_POS = 49.4;
+  var FENCE_BOUNDS = { xMin: -32.0, xMax: 32.0, zMin: -35.0, zMax: 42.0 };
+  var WORLD_BOUNDS = { xMin: -30.0, xMax: 30.0, zMin: -33.0, zMax: 40.0 };
+  var FENCE_POS = 42.0; // legacy fallback scalar (max extent)
   var PLAYER_RADIUS = 0.46;
   var WALK_SPEED = 4.6;
   var RUN_SPEED = 7.9;
@@ -38,17 +39,34 @@
       table: { x: 0, z: -26, radius: 0.88, topY: 1.26 }
     },
     spawn: { x: 0, z: 35.8, yaw: 0 },
+    signpost: { x: 5.2, z: 30.0, rotY: -0.32, collideRadius: 0.28 },
+    sakuraSpots: [
+      [-9.6, 30.8, 1.0], [9.6, 30.8, 0.96],
+      [-26.2, 20.5, 0.92], [26.2, 20.5, 0.94],
+      [-11.8, -28.8, 1.06], [11.8, -28.8, 1.04]
+    ],
+    willowSpots: [
+      [-13.8, -6.6, 0.65], [14.2, -5.8, -2.55], [-13.5, 8.8, 0.35]
+    ],
     benches: [
       { x: -8.3, z: 8.8, rotY: 2.38 },
       { x: 8.3, z: 8.8, rotY: -2.38 },
       { x: -8.3, z: -8.8, rotY: 0.78 },
       { x: 8.3, z: -8.8, rotY: -0.78 }
     ],
+    fence: FENCE_BOUNDS,
+    worldBounds: WORLD_BOUNDS,
     lanes: [
       { id: "tulip",     nameBn: "টিউলিপ",        nameEn: "Tulips",           xMin: -22.2, xMax: -8.8,  zMin: 15.6,  zMax: 25.4, colors: [0xf6b0c8, 0xfce0d4, 0xdcaee8, 0xf083a8] },
       { id: "rose",      nameBn: "গোলাপ",         nameEn: "Roses",            xMin: 8.8,   xMax: 22.2,  zMin: 15.6,  zMax: 25.4, colors: [0xc44b6c, 0xe88ca2, 0xf8e6dd, 0x9e324f] },
-      { id: "sunflower", nameBn: "সূর্যমুখী",      nameEn: "Sunflowers",       xMin: -28.0, xMax: -16.2, zMin: -5.4,  zMax: 7.4,  colors: [0xf2be3e, 0xe59d28, 0xf8d465] },
-      { id: "lily",      nameBn: "লিলি",          nameEn: "Lilies",           xMin: 16.2,  xMax: 28.0,  zMin: -5.4,  zMax: 7.4,  colors: [0xfff6ee, 0xfce0e8, 0xf6e6c8, 0xf8c9d7] },
+      { id: "sunflower", nameBn: "সূর্যমুখী",      nameEn: "Sunflowers",       xMin: -28.0, xMax: -16.2, zMin: -5.4,  zMax: 7.4,  subBeds: [
+        { xMin: -28.0, xMax: -16.2, zMin: -5.4, zMax: -1.1 },
+        { xMin: -28.0, xMax: -16.2, zMin: 3.1,  zMax: 7.4 }
+      ], colors: [0xf2be3e, 0xe59d28, 0xf8d465] },
+      { id: "lily",      nameBn: "লিলি",          nameEn: "Lilies",           xMin: 16.2,  xMax: 28.0,  zMin: -5.4,  zMax: 7.4,  subBeds: [
+        { xMin: 16.2,  xMax: 28.0,  zMin: -5.4, zMax: -1.1 },
+        { xMin: 16.2,  xMax: 28.0,  zMin: 3.1,  zMax: 7.4 }
+      ], colors: [0xfff6ee, 0xfce0e8, 0xf6e6c8, 0xf8c9d7] },
       { id: "lavender",  nameBn: "ল্যাভেন্ডার",    nameEn: "Lavender",         xMin: -24.2, xMax: -10.8, zMin: -25.4, zMax: -14.6, colors: [0xa990d6, 0x8d74c4, 0xc3b0e4] },
       { id: "daisy",     nameBn: "ডেইজি ও গাঁদা", nameEn: "Daisy & Marigold", xMin: 10.8,  xMax: 24.2,  zMin: -25.4, zMax: -14.6, colors: [0xfffaf2, 0xf4ae32, 0xf7cf6e, 0xe98224] }
     ]
@@ -66,10 +84,10 @@
   ];
 
   var LANTERN_XZ = [
-    [-3.0, 29.0], [3.0, 29.0], [-2.8, 19.5], [2.8, 19.5],
+    [-3.0, 27.5], [3.0, 27.5], [-2.8, 19.5], [2.8, 19.5],
     [-2.8, 12.6], [2.8, 12.6], [-2.8, -12.6], [2.8, -12.6],
-    [-3.1, -18.5], [3.1, -18.5], [-12.2, 1.0], [12.2, 1.0],
-    [-15.5, 11.8], [15.5, 11.8]
+    [-3.1, -18.5], [3.1, -18.5], [-13.6, -2.0], [13.6, -2.0],
+    [-18.6, 12.6], [18.6, 12.6]
   ];
 
   var MOODS = {
@@ -190,6 +208,17 @@
   function isMobileDevice() {
     return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || window.innerWidth < 760;
   }
+  function isLowEndDevice(rendererRef) {
+    var mem = (typeof navigator.deviceMemory === "number" && navigator.deviceMemory > 0) ? navigator.deviceMemory : null;
+    var cores = (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency > 0) ? navigator.hardwareConcurrency : null;
+    if (mem !== null && mem <= 2) return true;
+    if (cores !== null && cores <= 2) return true;
+    if (mem !== null && cores !== null && mem <= 3 && cores <= 4) return true;
+    if (rendererRef && rendererRef.capabilities && typeof rendererRef.capabilities.maxTextureSize === "number" && rendererRef.capabilities.maxTextureSize > 0 && rendererRef.capabilities.maxTextureSize <= 2048) {
+      return true;
+    }
+    return false;
+  }
   function getActiveMoodKey() {
     var k =
       document.documentElement.getAttribute("data-v2-mood") ||
@@ -204,6 +233,7 @@
   var initialized = false;
   var failedInit = false;
   var contextLost = false;
+  var isLowEnd = false;
   var sceneActive = false;
   var exploring = false;
   var autoWalk = false;
@@ -250,10 +280,10 @@
     focusZ: LAYOUT.spawn.z,
     introYaw: 0,
     introTargetYaw: 0,
-    introPitch: 0.16,
-    introTargetPitch: 0.16,
-    introDist: 35.0,
-    introTargetDist: 35.0,
+    introPitch: 0.24,
+    introTargetPitch: 0.24,
+    introDist: 27.5,
+    introTargetDist: 27.5,
     introVelYaw: 0,
     introVelPitch: 0,
     introUserControlled: false,
@@ -314,10 +344,21 @@
   var collidersSegment = [];
   var cameraObstacles = [];
   var moodCur = null;
+  var moodTargetStates = null;
+  var mistTintColor = null;
   var moodTargetKey = getActiveMoodKey();
   var moodObserver = null;
   var sceneObserver = null;
+  var keydownHandler = null;
+  var keyupHandler = null;
+  var blurHandler = null;
+  var visibilityHandler = null;
+  var pagehideHandler = null;
+  var disposed = false;
   var raycaster = null;
+  var tapNdc = null;
+  var tapWaterPlane = null;
+  var tapHitVec = null;
   var tempMat = null;
   var tempVec = null;
   var tempQuat = null;
@@ -390,6 +431,26 @@
       collidersCircle.push({ x: b.x + sx, z: b.z + sz, r: 0.55 });
       collidersCircle.push({ x: b.x, z: b.z, r: 0.52 });
     });
+
+    LANTERN_XZ.forEach(function (pt) {
+      collidersCircle.push({ x: pt[0], z: pt[1], r: 0.34 });
+    });
+
+    if (LAYOUT.signpost) {
+      collidersCircle.push({
+        x: LAYOUT.signpost.x,
+        z: LAYOUT.signpost.z,
+        r: LAYOUT.signpost.collideRadius || 0.28
+      });
+    }
+
+    (LAYOUT.sakuraSpots || []).forEach(function (sp) {
+      collidersCircle.push({ x: sp[0], z: sp[1], r: +(0.38 * sp[2]).toFixed(3) });
+    });
+
+    (LAYOUT.willowSpots || []).forEach(function (ws) {
+      collidersCircle.push({ x: ws[0], z: ws[1], r: 0.48 });
+    });
   }
 
   function resolveCollisions(x, z, radius) {
@@ -426,20 +487,23 @@
           z += (sz / sd) * (minS - sd);
         }
       }
-      x = clamp(x, -WORLD_LIMIT, WORLD_LIMIT);
-      z = clamp(z, -WORLD_LIMIT, WORLD_LIMIT);
+      x = clamp(x, WORLD_BOUNDS.xMin, WORLD_BOUNDS.xMax);
+      z = clamp(z, WORLD_BOUNDS.zMin, WORLD_BOUNDS.zMax);
     }
     return { x: x, z: z };
   }
 
   function solveCameraDistance(fx, fy, fz, dirX, dirY, dirZ, maxDist) {
     var safeDist = maxDist;
-    var bound = FENCE_POS - 0.85;
+    var bMinX = FENCE_BOUNDS.xMin + 0.85;
+    var bMaxX = FENCE_BOUNDS.xMax - 0.85;
+    var bMinZ = FENCE_BOUNDS.zMin + 0.85;
+    var bMaxZ = FENCE_BOUNDS.zMax - 0.85;
 
-    if (dirX > 0.0001) safeDist = Math.min(safeDist, (bound - fx) / dirX);
-    else if (dirX < -0.0001) safeDist = Math.min(safeDist, (-bound - fx) / dirX);
-    if (dirZ > 0.0001) safeDist = Math.min(safeDist, (bound - fz) / dirZ);
-    else if (dirZ < -0.0001) safeDist = Math.min(safeDist, (-bound - fz) / dirZ);
+    if (dirX > 0.0001) safeDist = Math.min(safeDist, (bMaxX - fx) / dirX);
+    else if (dirX < -0.0001) safeDist = Math.min(safeDist, (bMinX - fx) / dirX);
+    if (dirZ > 0.0001) safeDist = Math.min(safeDist, (bMaxZ - fz) / dirZ);
+    else if (dirZ < -0.0001) safeDist = Math.min(safeDist, (bMinZ - fz) / dirZ);
 
     var a = dirX * dirX + dirZ * dirZ;
     if (a > 0.0001) {
@@ -858,7 +922,7 @@
         var pd = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         if (lastPinchDist > 0) {
           if (!exploring) {
-            cam.introTargetDist = clamp(cam.introTargetDist - (pd - lastPinchDist) * 0.048, 14.0, 48.0);
+            cam.introTargetDist = clamp(cam.introTargetDist - (pd - lastPinchDist) * 0.048, 14.0, 30.0);
           } else if (externalChar) {
             cam.targetDist = clamp(cam.targetDist - (pd - lastPinchDist) * 0.017, 1.9, 9.8);
           }
@@ -906,7 +970,7 @@
       e.preventDefault();
       if (!exploring) {
         cam.introUserControlled = true;
-        cam.introTargetDist = clamp(cam.introTargetDist + e.deltaY * 0.018, 14.0, 48.0);
+        cam.introTargetDist = clamp(cam.introTargetDist + e.deltaY * 0.018, 14.0, 30.0);
       } else if (externalChar) {
         cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.0046, 1.9, 9.8);
       } else {
@@ -915,7 +979,7 @@
       }
     }, { passive: false });
 
-    window.addEventListener("keydown", function (e) {
+    keydownHandler = function (e) {
       if (!exploring || !sceneActive) return;
       var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea") return;
@@ -936,15 +1000,17 @@
         var openModal = document.querySelector(".g3d-note-modal.is-open");
         if (!openModal) setExploring(false);
       }
-    });
+    };
+    window.addEventListener("keydown", keydownHandler);
 
-    window.addEventListener("keyup", function (e) {
+    keyupHandler = function (e) {
       var k = e.key.toLowerCase();
       keys[k] = false;
       if (k === "shift") keys.shift = false;
-    });
+    };
+    window.addEventListener("keyup", keyupHandler);
 
-    window.addEventListener("blur", function () {
+    function clearTransientInput() {
       Object.keys(keys).forEach(function (k) { keys[k] = false; });
       activePointers.clear();
       lastPinchDist = 0;
@@ -954,7 +1020,30 @@
       cam.velPitch = 0;
       cam.introVelYaw = 0;
       cam.introVelPitch = 0;
-    });
+    }
+
+    blurHandler = clearTransientInput;
+    window.addEventListener("blur", blurHandler);
+
+    visibilityHandler = function () {
+      if (document.hidden) {
+        clearTransientInput();
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (initialized && sceneActive && !contextLost && !disposed) {
+        lastTime = performance.now();
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        loop(lastTime);
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
+
+    pagehideHandler = function (e) {
+      if (e && e.persisted) return;
+      dispose();
+    };
+    window.addEventListener("pagehide", pagehideHandler);
 
     window.addEventListener("resize", handleResize, { passive: true });
   }
@@ -964,18 +1053,17 @@
     var rect = canvas.getBoundingClientRect();
     var ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
     var ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    tapNdc.set(ndcX, ndcY);
+    raycaster.setFromCamera(tapNdc, camera);
 
     if (exploring && interactionHandler && typeof interactionHandler.onTapWorld === "function") {
       if (interactionHandler.onTapWorld(raycaster)) return;
     }
 
-    var plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.055);
-    var hit = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(plane, hit)) {
-      if (Math.hypot(hit.x - LAYOUT.pond.x, hit.z - LAYOUT.pond.z) <= LAYOUT.pond.waterRadius - 0.15) {
-        spawnRipple(hit.x, hit.z, 1.0);
-        if (Math.random() < 0.35) spawnWishLantern(hit.x, hit.z);
+    if (raycaster.ray.intersectPlane(tapWaterPlane, tapHitVec)) {
+      if (Math.hypot(tapHitVec.x - LAYOUT.pond.x, tapHitVec.z - LAYOUT.pond.z) <= LAYOUT.pond.waterRadius - 0.15) {
+        spawnRipple(tapHitVec.x, tapHitVec.z, 1.0);
+        if (Math.random() < 0.35) spawnWishLantern(tapHitVec.x, tapHitVec.z);
       }
     }
   }
@@ -1029,23 +1117,27 @@
     };
   }
 
-  function buildLighting(isMobile) {
+  function buildLighting(isMobile, lowEnd) {
     hemiLight = new THREE.HemisphereLight(moodCur.hemiSky, moodCur.hemiGround, moodCur.hemiInt);
     scene.add(hemiLight);
 
     dirLight = new THREE.DirectionalLight(moodCur.dirColor, moodCur.dirInt);
     dirLight.position.set(-22, 34, 18);
-    dirLight.castShadow = true;
-    var sSize = isMobile ? 1024 : 2048;
-    dirLight.shadow.mapSize.set(sSize, sSize);
-    dirLight.shadow.camera.left = -40;
-    dirLight.shadow.camera.right = 40;
-    dirLight.shadow.camera.top = 40;
-    dirLight.shadow.camera.bottom = -40;
-    dirLight.shadow.camera.near = 2;
-    dirLight.shadow.camera.far = 115;
-    dirLight.shadow.bias = -0.00045;
-    dirLight.shadow.normalBias = 0.035;
+    var useShadows = !lowEnd;
+    dirLight.castShadow = useShadows;
+    if (useShadows) {
+      var sSize = isMobile ? 512 : 2048;
+      var sHalf = isMobile ? 30 : 40;
+      dirLight.shadow.mapSize.set(sSize, sSize);
+      dirLight.shadow.camera.left = -sHalf;
+      dirLight.shadow.camera.right = sHalf;
+      dirLight.shadow.camera.top = sHalf;
+      dirLight.shadow.camera.bottom = -sHalf;
+      dirLight.shadow.camera.near = isMobile ? 6 : 2;
+      dirLight.shadow.camera.far = isMobile ? 95 : 115;
+      dirLight.shadow.bias = isMobile ? -0.0005 : -0.00045;
+      dirLight.shadow.normalBias = isMobile ? 0.045 : 0.035;
+    }
     scene.add(dirLight);
 
     fillLight = new THREE.DirectionalLight(moodCur.fillColor, moodCur.fillInt);
@@ -1084,12 +1176,13 @@
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = MOODS[moodTargetKey].exposure;
-      renderer.shadowMap.enabled = !isMobile;
+      isLowEnd = isLowEndDevice(renderer);
+      renderer.shadowMap.enabled = !isLowEnd;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.localClippingEnabled = false;
       var w = stageEl.clientWidth || window.innerWidth;
       var h = Math.max(1, stageEl.clientHeight || window.innerHeight);
-      var dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1 : 1.5);
+      var dpr = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : (isMobile ? 1.45 : 1.75));
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
 
@@ -1097,12 +1190,17 @@
         e.preventDefault();
         contextLost = true;
         cancelAnimationFrame(rafId);
+        rafId = 0;
         showToast("3D view paused — restoring…", 2500);
       });
       canvas.addEventListener("webglcontextrestored", function () {
         contextLost = false;
         lastTime = performance.now();
-        if (sceneActive) loop(lastTime);
+        if (sceneActive && !document.hidden && !disposed) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+          loop(lastTime);
+        }
       });
 
       scene = new THREE.Scene();
@@ -1113,6 +1211,14 @@
       camera = new THREE.PerspectiveCamera(isMobile ? 60 : 54, w / h, 0.15, 250);
 
       raycaster = new THREE.Raycaster();
+      tapNdc = new THREE.Vector2();
+      tapWaterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.055);
+      tapHitVec = new THREE.Vector3();
+      mistTintColor = new THREE.Color(0xe6eeff);
+      moodTargetStates = Object.create(null);
+      Object.keys(MOODS).forEach(function (mk) {
+        moodTargetStates[mk] = cloneMoodState(mk);
+      });
       tempMat = new THREE.Matrix4();
       tempVec = new THREE.Vector3();
       tempQuat = new THREE.Quaternion();
@@ -1133,11 +1239,11 @@
       var lanternPts = LANTERN_XZ.map(function (xz) {
         return [xz[0], GS.getTerrainY(xz[0], xz[1], LAYOUT) + 3.03, xz[1]];
       });
-      sharedUniforms = GS.createSharedUniforms(moodCur, lanternPts);
+      sharedUniforms = GS.createSharedUniforms(moodCur, lanternPts, FENCE_BOUNDS);
 
       /* 3. Lighting, Atmospheric Sky Dome & Collisions */
       buildCollisionMap();
-      buildLighting(isMobile);
+      buildLighting(isMobile, isLowEnd);
 
       var skyRes = GS.createSkyDomeMaterial(moodCur, sharedUniforms);
       skyUniforms = skyRes.uniforms;
@@ -1174,6 +1280,8 @@
         shared: sharedUniforms,
         LAYOUT: LAYOUT,
         FENCE_POS: FENCE_POS,
+        FENCE_BOUNDS: FENCE_BOUNDS,
+        WORLD_BOUNDS: WORLD_BOUNDS,
         track: track,
         isMobile: isMobile,
         moodCur: moodCur
@@ -1220,7 +1328,7 @@
 
       initialized = true;
       lastTime = performance.now();
-      if (sceneActive) loop(lastTime);
+      if (sceneActive && !document.hidden) loop(lastTime);
 
       document.dispatchEvent(new CustomEvent("garden3d:ready", { detail: window.Garden3D }));
     } catch (err) {
@@ -1298,30 +1406,31 @@
   }
 
   function updateMoodTransition(dt) {
-    var tgt = MOODS[moodTargetKey];
+    if (!moodTargetStates) return;
+    var tgt = moodTargetStates[moodTargetKey];
     if (!tgt || !moodCur) return;
     if (envMaps[moodTargetKey] && activeEnvKey !== moodTargetKey) {
       scene.environment = envMaps[moodTargetKey];
       activeEnvKey = moodTargetKey;
     }
     var k = Math.min(1, dt * 1.45);
-    moodCur.skyTop.lerp(new THREE.Color(tgt.skyTop), k);
-    moodCur.skyHorizon.lerp(new THREE.Color(tgt.skyHorizon), k);
-    moodCur.skyGlow.lerp(new THREE.Color(tgt.skyGlow), k);
-    moodCur.sunDir.lerp(new THREE.Vector3(tgt.sunDir[0], tgt.sunDir[1], tgt.sunDir[2]).normalize(), k).normalize();
-    moodCur.sunColor.lerp(new THREE.Color(tgt.sunColor), k);
+    moodCur.skyTop.lerp(tgt.skyTop, k);
+    moodCur.skyHorizon.lerp(tgt.skyHorizon, k);
+    moodCur.skyGlow.lerp(tgt.skyGlow, k);
+    moodCur.sunDir.lerp(tgt.sunDir, k).normalize();
+    moodCur.sunColor.lerp(tgt.sunColor, k);
     moodCur.sunSize = lerp(moodCur.sunSize, tgt.sunSize, k);
-    moodCur.moonDir.lerp(new THREE.Vector3(tgt.moonDir[0], tgt.moonDir[1], tgt.moonDir[2]).normalize(), k).normalize();
+    moodCur.moonDir.lerp(tgt.moonDir, k).normalize();
     moodCur.starStrength = lerp(moodCur.starStrength, tgt.starStrength, k);
     moodCur.cloudStrength = lerp(moodCur.cloudStrength, tgt.cloudStrength, k);
-    moodCur.fogColor.lerp(new THREE.Color(tgt.fogColor), k);
+    moodCur.fogColor.lerp(tgt.fogColor, k);
     moodCur.fogDensity = lerp(moodCur.fogDensity, tgt.fogDensity, k);
-    moodCur.hemiSky.lerp(new THREE.Color(tgt.hemiSky), k);
-    moodCur.hemiGround.lerp(new THREE.Color(tgt.hemiGround), k);
+    moodCur.hemiSky.lerp(tgt.hemiSky, k);
+    moodCur.hemiGround.lerp(tgt.hemiGround, k);
     moodCur.hemiInt = lerp(moodCur.hemiInt, tgt.hemiInt, k);
-    moodCur.dirColor.lerp(new THREE.Color(tgt.dirColor), k);
+    moodCur.dirColor.lerp(tgt.dirColor, k);
     moodCur.dirInt = lerp(moodCur.dirInt, tgt.dirInt, k);
-    moodCur.fillColor.lerp(new THREE.Color(tgt.fillColor), k);
+    moodCur.fillColor.lerp(tgt.fillColor, k);
     moodCur.fillInt = lerp(moodCur.fillInt, tgt.fillInt, k);
     moodCur.exposure = lerp(moodCur.exposure, tgt.exposure, k);
     moodCur.bloomStrength = lerp(moodCur.bloomStrength, tgt.bloomStrength, k);
@@ -1332,11 +1441,11 @@
     moodCur.rainAlpha = lerp(moodCur.rainAlpha, tgt.rainAlpha, k);
     moodCur.windStrength = lerp(moodCur.windStrength, tgt.windStrength, k);
     moodCur.pondMist = lerp(moodCur.pondMist, tgt.pondMist, k);
-    moodCur.waterDeep.lerp(new THREE.Color(tgt.waterDeep), k);
-    moodCur.waterShallow.lerp(new THREE.Color(tgt.waterShallow), k);
-    moodCur.waterRim.lerp(new THREE.Color(tgt.waterRim), k);
-    moodCur.waterReflect.lerp(new THREE.Color(tgt.waterReflect), k);
-    moodCur.grassTint.lerp(new THREE.Color(tgt.grassTint), k);
+    moodCur.waterDeep.lerp(tgt.waterDeep, k);
+    moodCur.waterShallow.lerp(tgt.waterShallow, k);
+    moodCur.waterRim.lerp(tgt.waterRim, k);
+    moodCur.waterReflect.lerp(tgt.waterReflect, k);
+    moodCur.grassTint.lerp(tgt.grassTint, k);
     syncUniformsToMood();
   }
 
@@ -1392,7 +1501,7 @@
     }
     if (pondData && pondData.mistMat) {
       pondData.mistMat.opacity = moodCur.pondMist;
-      pondData.mistMat.color.copy(moodCur.fogColor).lerp(new THREE.Color(0xe6eeff), 0.72);
+      pondData.mistMat.color.copy(moodCur.fogColor).lerp(mistTintColor, 0.72);
     }
 
     if (lanternHaloMat) lanternHaloMat.opacity = 0.56 * clamp(moodCur.lanternGlow, 0.25, 1.25);
@@ -1886,28 +1995,41 @@
 
     var prevTone = renderer.toneMapping;
     var prevTarget = renderer.getRenderTarget();
-    renderer.toneMapping = THREE.NoToneMapping;
-    renderer.clippingPlanes = [mirrorClipPlane];
-    renderer.setRenderTarget(mirrorRT);
-    renderer.clear();
-    renderer.render(scene, mirrorCam);
-    renderer.setRenderTarget(prevTarget);
-    renderer.clippingPlanes = [];
-    renderer.toneMapping = prevTone;
+    var prevClipping = renderer.clippingPlanes;
+    var prevShadowAuto = renderer.shadowMap.autoUpdate;
+    try {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.clippingPlanes = [mirrorClipPlane];
+      renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(mirrorRT);
+      renderer.clear();
+      renderer.render(scene, mirrorCam);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.clippingPlanes = prevClipping;
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      renderer.toneMapping = prevTone;
 
-    pondData.waterMesh.visible = true;
-    if (pondData.koiList) {
-      for (var a = 0; a < pondData.koiList.length; a++) pondData.koiList[a].group.visible = kVis[a];
-    }
-    if (pondData.mistList) {
-      for (var b = 0; b < pondData.mistList.length; b++) pondData.mistList[b].mesh.visible = mVis[b];
+      pondData.waterMesh.visible = true;
+      if (pondData.koiList) {
+        for (var a = 0; a < pondData.koiList.length; a++) pondData.koiList[a].group.visible = kVis[a];
+      }
+      if (pondData.mistList) {
+        for (var b = 0; b < pondData.mistList.length; b++) pondData.mistList[b].mesh.visible = mVis[b];
+      }
     }
   }
 
   function loop(now) {
-    if (!sceneActive || contextLost || !initialized) return;
+    if (!sceneActive || contextLost || !initialized || disposed) {
+      rafId = 0;
+      return;
+    }
+    if (document.hidden) {
+      rafId = 0;
+      return;
+    }
     rafId = requestAnimationFrame(loop);
-    if (document.hidden) return;
 
     var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
     lastTime = now;
@@ -1930,8 +2052,7 @@
     renderPlanarMirror();
 
     if (postProc) {
-      if (isMobileDevice()) renderer.render(scene, camera);
-      else postProc.render(scene, camera, moodCur.exposure, moodCur.bloomStrength, moodCur.warmth);
+      postProc.render(scene, camera, moodCur.exposure, moodCur.bloomStrength, moodCur.warmth);
     } else {
       renderer.render(scene, camera);
     }
@@ -1945,7 +2066,7 @@
     camera.aspect = w / h;
     camera.fov = w < 760 ? 60 : 54;
     camera.updateProjectionMatrix();
-    var dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1 : 1.5);
+    var dpr = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : (isMobile ? 1.45 : 1.75));
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     if (fxData && fxData.fireflyUniforms) fxData.fireflyUniforms.uPixelRatio.value = dpr;
@@ -2022,13 +2143,72 @@
       handleResize();
       lastTime = performance.now();
       cancelAnimationFrame(rafId);
-      if (initialized && !contextLost) loop(lastTime);
+      rafId = 0;
+      if (initialized && !contextLost && !document.hidden) loop(lastTime);
     } else {
       cancelAnimationFrame(rafId);
+      rafId = 0;
       if (exploring) setExploring(false);
     }
     if (interactionHandler && typeof interactionHandler.onSceneChange === "function") {
       interactionHandler.onSceneChange(active);
+    }
+  }
+
+  function clearWishLanterns() {
+    while (wishLanterns.length) {
+      var wl = wishLanterns.pop();
+      if (scene && wl && wl.mesh) scene.remove(wl.mesh);
+    }
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    sceneActive = false;
+    exploring = false;
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    clearTimeout(toastTimer);
+
+    if (sceneObserver) { sceneObserver.disconnect(); sceneObserver = null; }
+    if (moodObserver) { moodObserver.disconnect(); moodObserver = null; }
+
+    if (keydownHandler) { window.removeEventListener("keydown", keydownHandler); keydownHandler = null; }
+    if (keyupHandler) { window.removeEventListener("keyup", keyupHandler); keyupHandler = null; }
+    if (blurHandler) { window.removeEventListener("blur", blurHandler); blurHandler = null; }
+    if (visibilityHandler) { document.removeEventListener("visibilitychange", visibilityHandler); visibilityHandler = null; }
+    if (pagehideHandler) { window.removeEventListener("pagehide", pagehideHandler); pagehideHandler = null; }
+    window.removeEventListener("resize", handleResize);
+
+    clearWishLanterns();
+
+    if (postProc && typeof postProc.dispose === "function") {
+      postProc.dispose();
+      postProc = null;
+    }
+    if (textures && typeof textures.disposePMREM === "function") {
+      textures.disposePMREM();
+    }
+
+    var seenDisp = [];
+    for (var i = 0; i < disposables.length; i++) {
+      var res = disposables[i];
+      if (!res || seenDisp.indexOf(res) !== -1) continue;
+      seenDisp.push(res);
+      if (typeof res.dispose === "function") {
+        try { res.dispose(); } catch (_) {}
+      }
+    }
+    disposables.length = 0;
+    envMaps = {};
+    activeEnvKey = "";
+    mirrorRT = null;
+    initialized = false;
+
+    if (renderer) {
+      try { renderer.dispose(); } catch (_) {}
+      renderer = null;
     }
   }
 
@@ -2107,7 +2287,8 @@
     spawnWishLantern: spawnWishLantern,
     spawnPetalBurst: spawnPetalBurst,
     scatterButterflies: scatterButterflies,
-    goScene: goScene
+    goScene: goScene,
+    dispose: dispose
   };
 
   buildUI();

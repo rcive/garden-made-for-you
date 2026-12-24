@@ -94,6 +94,55 @@
     return c;
   }
 
+  /* Dilate RGB from opaque neighbors into transparent pixels (2 passes) to eliminate dark mip halos */
+  function bleedAlphaEdges(canvas) {
+    try {
+      var w = canvas.width, h = canvas.height;
+      var ctx = canvas.getContext("2d");
+      var img = ctx.getImageData(0, 0, w, h);
+      var d = img.data;
+      var filled = new Uint8Array(w * h);
+      for (var p = 0; p < w * h; p++) {
+        if (d[p * 4 + 3] > 20) filled[p] = 1;
+      }
+      for (var pass = 0; pass < 2; pass++) {
+        var copy = new Uint8ClampedArray(d);
+        var nextFilled = new Uint8Array(filled);
+        for (var y = 0; y < h; y++) {
+          for (var x = 0; x < w; x++) {
+            var pi = y * w + x;
+            if (filled[pi]) continue;
+            var idx = pi * 4;
+            var r = 0, g = 0, b = 0, cnt = 0;
+            for (var dy = -1; dy <= 1; dy++) {
+              var ny = y + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (var dx = -1; dx <= 1; dx++) {
+                var nx = x + dx;
+                if (nx < 0 || nx >= w || (dx === 0 && dy === 0)) continue;
+                var npi = ny * w + nx;
+                if (filled[npi]) {
+                  var nidx = npi * 4;
+                  r += copy[nidx]; g += copy[nidx + 1]; b += copy[nidx + 2];
+                  cnt++;
+                }
+              }
+            }
+            if (cnt > 0) {
+              d[idx] = Math.round(r / cnt);
+              d[idx + 1] = Math.round(g / cnt);
+              d[idx + 2] = Math.round(b / cnt);
+              nextFilled[pi] = 1;
+            }
+          }
+        }
+        filled = nextFilled;
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch (e) {}
+    return canvas;
+  }
+
   /* Sobel tangent-space normal map from float height array [0..1] */
   function heightToNormalCanvas(heights, size, strength) {
     var c = makeCanvas(size, size);
@@ -144,7 +193,8 @@
     var maxAniso = renderer && renderer.capabilities
       ? Math.min(isMobile ? 2 : 4, renderer.capabilities.getMaxAnisotropy() || 1)
       : 1;
-    var baseRes = isMobile ? 256 : 512;
+    var isLowEnd = isMobile && (typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4);
+    var baseRes = isLowEnd ? 192 : (isMobile ? 256 : 512);
 
     function buildPBRFromSampler(res, repeatX, repeatY, normalStrength, sampler) {
       var cAlb = makeCanvas(res, res);
@@ -582,7 +632,7 @@
         }
       }
 
-      return configureTex(c, true, 0, 0, trackFn, maxAniso);
+      return configureTex(bleedAlphaEdges(c), true, 0, 0, trackFn, maxAniso);
     }
 
     /* 13. Hanging Weeping Willow Leaf Curtain Alpha Card */
@@ -624,7 +674,7 @@
           ctx.restore();
         }
       }
-      return configureTex(c, true, 0, 0, trackFn, maxAniso);
+      return configureTex(bleedAlphaEdges(c), true, 0, 0, trackFn, maxAniso);
     }
 
     /* 14. Feathered Fern Frond Alpha Card */
@@ -667,7 +717,7 @@
           ctx.restore();
         }
       }
-      return configureTex(c, true, 0, 0, trackFn, maxAniso);
+      return configureTex(bleedAlphaEdges(c), true, 0, 0, trackFn, maxAniso);
     }
 
     /* 15. Cascading Wisteria Blossom Alpha Card (for entrance arch!) */
@@ -697,7 +747,7 @@
           }
         }
       }
-      return configureTex(c, true, 0, 0, trackFn, maxAniso);
+      return configureTex(bleedAlphaEdges(c), true, 0, 0, trackFn, maxAniso);
     }
 
     /* 16. Veined Butterfly Wing Alpha Texture */
@@ -734,7 +784,7 @@
       ctx.fillStyle = "rgba(255,255,255,0.85)";
       ctx.beginPath(); ctx.arc(sz * 0.78, sz * 0.24, 4.5, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(sz * 0.56, sz * 0.76, 3.8, 0, Math.PI * 2); ctx.fill();
-      return configureTex(c, true, 0, 0, trackFn, 1);
+      return configureTex(bleedAlphaEdges(c), true, 0, 0, trackFn, 1);
     }
 
     /* 17. Cinematic Bokeh Halo / Petal Sprite / Contact AO */
@@ -771,7 +821,7 @@
       ctx.bezierCurveTo(-sz * 0.38, -sz * 0.28, -sz * 0.36, sz * 0.14, 0, sz * 0.34);
       ctx.fill();
       ctx.restore();
-      return configureTex(c, true, 0, 0, trackFn, 1);
+      return configureTex(bleedAlphaEdges(c), true, 0, 0, trackFn, 1);
     }
 
     function createContactAOTex() {
@@ -861,6 +911,7 @@
 
     /* 19. Procedural Equirectangular PMREM Environment Map per Mood (Zero HDR download!) */
     var pmrem = (renderer && THREE.PMREMGenerator) ? new THREE.PMREMGenerator(renderer) : null;
+    var pmremTargets = [];
     if (pmrem && pmrem.compileEquirectangularShader) pmrem.compileEquirectangularShader();
 
     function buildMoodEnvMap(mood) {
@@ -913,7 +964,8 @@
 
       var rt = pmrem.fromEquirectangular(eqTex);
       eqTex.dispose();
-      return trackFn ? trackFn(rt.texture) : rt.texture;
+      pmremTargets.push(rt);
+      return rt.texture;
     }
 
     return {
@@ -945,7 +997,16 @@
       mistTex: createMistTex(),
       signTex: createSignTexture("A Garden Made of You", "ফাতেমার জন্য"),
       buildMoodEnvMap: buildMoodEnvMap,
-      disposePMREM: function () { if (pmrem) pmrem.dispose(); }
+      disposePMREM: function () {
+        for (var ti = 0; ti < pmremTargets.length; ti++) {
+          if (pmremTargets[ti] && pmremTargets[ti].dispose) pmremTargets[ti].dispose();
+        }
+        pmremTargets.length = 0;
+        if (pmrem) {
+          pmrem.dispose();
+          pmrem = null;
+        }
+      }
     };
   }
 

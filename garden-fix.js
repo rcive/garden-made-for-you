@@ -69,7 +69,7 @@
     const syncSceneState = () => {
       clearTimeout(fallbackTimer);
       if (is3DActive(scene2, stage)) {
-        if (scene2.classList.contains("gf-force-visible")) scene2.classList.remove("gf-force-visible");
+        scene2.classList.remove("gf-force-visible");
         return;
       }
 
@@ -81,7 +81,7 @@
           }
         }, 1200);
       } else {
-        if (scene2.classList.contains("gf-force-visible")) scene2.classList.remove("gf-force-visible");
+        scene2.classList.remove("gf-force-visible");
       }
     };
 

@@ -1044,20 +1044,3 @@ body.g3d-is-exploring {
     transition-duration: 0.01ms !important;
   }
 }
-@media (pointer: coarse) {
-  * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-}
-
-/* Fix: "Tap any flower" hint was hidden behind the Enter 3D Garden button */
-#scene-2.g3d-active .garden-whisper {
-  position: relative;
-  top: -62px;
-}
-
-/* Fix: Scene 03 looked empty, so the 3D bouquet button now sits in the middle */
-body .bq3d-scene-trigger {
-  top: 52%;
-  bottom: auto;
-  font-size: 1rem;
-  padding: 16px 28px;
-}
