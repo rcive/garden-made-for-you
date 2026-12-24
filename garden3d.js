@@ -49,10 +49,10 @@
       [-13.8, -6.6, 0.65], [14.2, -5.8, -2.55], [-13.5, 8.8, 0.35]
     ],
     benches: [
-      { x: -8.3, z: 8.8, rotY: 2.38 },
-      { x: 8.3, z: 8.8, rotY: -2.38 },
-      { x: -8.3, z: -8.8, rotY: 0.78 },
-      { x: 8.3, z: -8.8, rotY: -0.78 }
+      { x: -8.3, z: 8.8, rotY: -0.756 },
+      { x: 8.3, z: 8.8, rotY: 0.756 },
+      { x: -8.3, z: -8.8, rotY: -2.385 },
+      { x: 8.3, z: -8.8, rotY: 2.385 }
     ],
     fence: FENCE_BOUNDS,
     worldBounds: WORLD_BOUNDS,
@@ -85,7 +85,7 @@
 
   var LANTERN_XZ = [
     [-3.0, 27.5], [3.0, 27.5], [-2.8, 19.5], [2.8, 19.5],
-    [-2.8, 12.6], [2.8, 12.6], [-2.8, -12.6], [2.8, -12.6],
+    [-2.8, 14.4], [2.8, 14.4], [-2.8, -14.4], [2.8, -14.4],
     [-3.1, -18.5], [3.1, -18.5], [-13.6, -2.0], [13.6, -2.0],
     [-18.6, 12.6], [18.6, 12.6]
   ];
@@ -421,6 +421,16 @@
         r: 0.18
       });
     }
+    var cheekZMid = (g.stepsZStart + g.stepsZEnd) * 0.5;
+    var cheekHalfLen = 1.375 - 0.16;
+    [-1, 1].forEach(function (side) {
+      var cx = g.x + side * (g.stepsHalfW + 0.16);
+      collidersSegment.push({
+        ax: cx, az: cheekZMid - cheekHalfLen,
+        bx: cx, bz: cheekZMid + cheekHalfLen,
+        r: 0.16
+      });
+    });
 
     collidersCircle.push({ x: g.table.x, z: g.table.z, r: g.table.radius });
 
@@ -449,7 +459,7 @@
     });
 
     (LAYOUT.willowSpots || []).forEach(function (ws) {
-      collidersCircle.push({ x: ws[0], z: ws[1], r: 0.48 });
+      collidersCircle.push({ x: ws[0], z: ws[1], r: 0.55 });
     });
   }
 
@@ -1279,6 +1289,7 @@
         S: GS,
         shared: sharedUniforms,
         LAYOUT: LAYOUT,
+        LANTERN_XZ: LANTERN_XZ,
         FENCE_POS: FENCE_POS,
         FENCE_BOUNDS: FENCE_BOUNDS,
         WORLD_BOUNDS: WORLD_BOUNDS,
@@ -1837,7 +1848,15 @@
         var spd = b.spd * (1 + b.scatterBoost * 2.1);
         b.x += Math.cos(b.ang) * spd * dt;
         b.z += Math.sin(b.ang) * spd * dt;
-        if (Math.hypot(b.x, b.z) > 28) b.ang = Math.atan2(-b.z, -b.x);
+        var bPad = 2.0;
+        if (b.x < WORLD_BOUNDS.xMin + bPad || b.x > WORLD_BOUNDS.xMax - bPad ||
+            b.z < WORLD_BOUNDS.zMin + bPad || b.z > WORLD_BOUNDS.zMax - bPad) {
+          var wbCX = (WORLD_BOUNDS.xMin + WORLD_BOUNDS.xMax) * 0.5;
+          var wbCZ = (WORLD_BOUNDS.zMin + WORLD_BOUNDS.zMax) * 0.5;
+          b.ang = Math.atan2(wbCZ - b.z, wbCX - b.x);
+          b.x = clamp(b.x, WORLD_BOUNDS.xMin + 0.5, WORLD_BOUNDS.xMax - 0.5);
+          b.z = clamp(b.z, WORLD_BOUNDS.zMin + 0.5, WORLD_BOUNDS.zMax - 0.5);
+        }
         var gy = getGroundY(b.x, b.z);
         b.y = Math.max(gy + 0.85, 1.35 + Math.sin(elapsed * 2.3 + b.ph) * 0.45 + b.scatterBoost * 0.9);
         b.group.position.set(b.x, b.y, b.z);
@@ -1889,14 +1908,15 @@
         p.y -= p.vy * dt;
         p.x += Math.sin(windTime * 0.9 + p.ph) * 0.55 * wStr * dt + 0.18 * wStr * dt;
         p.z += Math.cos(windTime * 0.7 + p.ph * 1.2) * 0.45 * wStr * dt;
-        if (p.y < 0.08) {
+        var pFloor = Math.max(0.08, getGroundY(p.x, p.z) + 0.08);
+        if (p.y < pFloor) {
           if (petalRippleTimer > 0.65 && Math.hypot(p.x - LAYOUT.pond.x, p.z - LAYOUT.pond.z) < LAYOUT.pond.waterRadius - 0.4) {
             spawnRipple(p.x, p.z, 0.34);
             petalRippleTimer = 0;
           }
           p.y = 8.5 + Math.random() * 4.5;
-          p.x = (Math.random() - 0.5) * 34;
-          p.z = (Math.random() - 0.5) * 40;
+          p.x = (WORLD_BOUNDS.xMin + 1.0) + Math.random() * (WORLD_BOUNDS.xMax - WORLD_BOUNDS.xMin - 2.0);
+          p.z = (WORLD_BOUNDS.zMin + 1.0) + Math.random() * (WORLD_BOUNDS.zMax - WORLD_BOUNDS.zMin - 2.0);
         }
         dummyObj.position.set(p.x, p.y, p.z);
         dummyObj.rotation.set(elapsed * p.spin + p.ph, elapsed * 0.8 + p.ph, Math.sin(elapsed * 1.6 + p.ph) * 0.8);
@@ -1915,8 +1935,8 @@
         rPos[r + 1] -= 17.5 * dt;
         if (rPos[r + 1] < 0) {
           rPos[r + 1] = 18.0 + Math.random() * 4.0;
-          rPos[r] = (Math.random() - 0.5) * 52;
-          rPos[r + 2] = (Math.random() - 0.5) * 52;
+          rPos[r] = FENCE_BOUNDS.xMin + Math.random() * (FENCE_BOUNDS.xMax - FENCE_BOUNDS.xMin);
+          rPos[r + 2] = FENCE_BOUNDS.zMin + Math.random() * (FENCE_BOUNDS.zMax - FENCE_BOUNDS.zMin);
         }
         rPos[r + 3] = rPos[r] - 0.16;
         rPos[r + 4] = rPos[r + 1] - 0.82;

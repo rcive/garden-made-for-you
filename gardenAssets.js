@@ -104,7 +104,7 @@
     return ctx._aoCache;
   }
 
-  function addContactAO(scene, x, z, y, rx, rz, opacity, tex, track, cache) {
+  function addContactAO(scene, x, z, y, rx, rz, opacity, tex, track, cache, rotY) {
     var op = opacity || 0.52;
     var g, m;
     if (cache) {
@@ -136,6 +136,7 @@
     var mesh = new THREE.Mesh(g, m);
     mesh.position.set(x, y + 0.018, z);
     mesh.scale.set(rx * 2, 1, rz * 2);
+    if (rotY) mesh.rotation.y = rotY;
     mesh.renderOrder = 1;
     scene.add(mesh);
     return mesh;
@@ -165,6 +166,22 @@
   /* ------------------------------------------------------------------------
      1. Sculpted Terrain, Curved Flagstone Paths & Cobblestone Flower Beds
      ------------------------------------------------------------------------ */
+  /* Single-source-of-truth flower bed mound height (shared by soil & blooms) */
+  var BED_SOIL_PAD = 0.35;
+  var BED_SOIL_BASE_Y = 0.03;
+  var BED_MOUND_AMP = 0.16;
+
+  function getFlowerBedMoundY(x, z, bed) {
+    var w = bed.xMax - bed.xMin;
+    var d = bed.zMax - bed.zMin;
+    var cx = (bed.xMin + bed.xMax) * 0.5;
+    var cz = (bed.zMin + bed.zMax) * 0.5;
+    var ux = (x - cx) / ((w + BED_SOIL_PAD) * 0.5);
+    var uz = (z - cz) / ((d + BED_SOIL_PAD) * 0.5);
+    var mound = Math.max(0, 1 - Math.max(ux * ux, uz * uz));
+    return BED_SOIL_BASE_Y + Math.sqrt(mound) * BED_MOUND_AMP;
+  }
+
   function buildTerrainAndPaths(ctx) {
     var scene = ctx.scene, T = ctx.T, S = ctx.S, shared = ctx.shared;
     var LAYOUT = ctx.LAYOUT, track = ctx.track, isMobile = ctx.isMobile;
@@ -318,14 +335,11 @@
         var cz = (bed.zMin + bed.zMax) * 0.5;
 
         /* Mounded soil bed plane */
-        var soilG = track(new THREE.PlaneGeometry(w + 0.35, d + 0.35, 16, 12));
+        var soilG = track(new THREE.PlaneGeometry(w + BED_SOIL_PAD, d + BED_SOIL_PAD, 16, 12));
         soilG.rotateX(-Math.PI / 2);
         var sp = soilG.attributes.position;
         for (var k = 0; k < sp.count; k++) {
-          var ux = sp.getX(k) / ((w + 0.35) * 0.5);
-          var uz = sp.getZ(k) / ((d + 0.35) * 0.5);
-          var mound = Math.max(0, 1 - Math.max(ux * ux, uz * uz));
-          sp.setY(k, 0.03 + Math.sqrt(mound) * 0.16);
+          sp.setY(k, getFlowerBedMoundY(cx + sp.getX(k), cz + sp.getZ(k), bed));
         }
         soilG.computeVertexNormals();
         var soilMesh = new THREE.Mesh(soilG, soilMat);
@@ -1087,9 +1101,7 @@
         var x = bed.xMin + 0.32 + rng() * w;
         var z = bed.zMin + 0.32 + rng() * d;
         var sc = (lane.id === "sunflower" ? 0.85 : 0.78) + rng() * 0.56;
-        var ux = (x - (bed.xMin + bed.xMax) * 0.5) / ((bed.xMax - bed.xMin) * 0.5);
-        var uz = (z - (bed.zMin + bed.zMax) * 0.5) / ((bed.zMax - bed.zMin) * 0.5);
-        var moundY = Math.sqrt(Math.max(0, 1 - Math.max(ux * ux, uz * uz))) * 0.15;
+        var moundY = getFlowerBedMoundY(x, z, bed);
         dummy.position.set(x, moundY, z);
         var rotY = lane.id === "sunflower" ? -Math.PI * 0.25 + (rng() - 0.5) * 0.45 : rng() * Math.PI * 2;
         dummy.rotation.set((rng() - 0.5) * 0.16, rotY, (rng() - 0.5) * 0.16);
@@ -1147,34 +1159,75 @@
     }), shared, { swayAmp: 0.13, swayFreq: 1.72, sss: 0.46, heightNorm: 0.48 }));
 
     var fb = ctx.FENCE_BOUNDS || LAYOUT.fence || { xMin: -ctx.FENCE_POS, xMax: ctx.FENCE_POS, zMin: -ctx.FENCE_POS, zMax: ctx.FENCE_POS };
-    var gSpanX = fb.xMax - fb.xMin - 1.7;
-    var gSpanZ = fb.zMax - fb.zMin - 1.7;
+    var gSpanX = fb.xMax - fb.xMin - 1.9;
+    var gSpanZ = fb.zMax - fb.zMin - 1.9;
+    var pondR = Math.max(LAYOUT.pond.collideRadius, 13.7) + 0.25; // Pond + ringGravel outer r=13.7 + blade margin
+    var lanternList = ctx.LANTERN_XZ || [];
+    var sakuraList = LAYOUT.sakuraSpots || [];
+    var willowList = LAYOUT.willowSpots || [];
+    var benchList = LAYOUT.benches || [];
+    var gzCfg = LAYOUT.gazebo;
+    var archCfg = LAYOUT.arch;
+    var spCfg = LAYOUT.signpost;
     var targetTufts = isMobile ? 2100 : 4400;
     var pts = [];
     var guard = 0;
-    while (pts.length < targetTufts && guard < targetTufts * 8) {
+    while (pts.length < targetTufts && guard < targetTufts * 10) {
       guard++;
-      var gx = fb.xMin + 0.85 + rng() * gSpanX;
-      var gz = fb.zMin + 0.85 + rng() * gSpanZ;
-      var r = Math.hypot(gx, gz);
-      if (r < 9.8) continue;
-      /* Exclude paths, pond, gazebo, flower beds */
-      if (Math.abs(gx) < 2.25 && gz > 10 && gz < 37.5) continue;
-      if (Math.abs(gx) < 2.25 && gz < -10 && gz > -22) continue;
-      if (r > 9.7 && r < 13.55) continue;
-      if (Math.abs(gz - 1.0) < 1.55 && Math.abs(gx) > 12.2 && Math.abs(gx) < 30.8) continue;
-      if (Math.hypot(gx - LAYOUT.gazebo.x, gz - LAYOUT.gazebo.z) < LAYOUT.gazebo.radius + 0.9) continue;
-      var inBed = false;
+      var gx = fb.xMin + 0.95 + rng() * gSpanX;
+      var gz = fb.zMin + 0.95 + rng() * gSpanZ;
+      /* Exclude pond, shoreline boulders, and full ringGravel promenade (outer r=13.7) */
+      if (Math.hypot(gx - LAYOUT.pond.x, gz - LAYOUT.pond.z) < pondR) continue;
+      /* Exclude main south/north gravel paths and cross lanes */
+      if (Math.abs(gx) < 2.25 && gz > 9.4 && gz < 37.5) continue;
+      if (Math.abs(gx) < 2.25 && gz < -9.4 && gz > -22.6) continue;
+      if (Math.abs(gz - 1.0) < 1.62 && Math.abs(gx) > 12.2 && Math.abs(gx) < 30.8) continue;
+      /* Exclude gazebo plinth and entrance steps + cheek walls */
+      if (Math.hypot(gx - gzCfg.x, gz - gzCfg.z) < gzCfg.radius + 0.9) continue;
+      if (Math.abs(gx - gzCfg.x) < gzCfg.stepsHalfW + 0.55 && gz >= gzCfg.stepsZEnd - 0.35 && gz <= gzCfg.stepsZStart + 0.55) continue;
+      /* Exclude arch stone plinths */
+      if (Math.hypot(gx - (archCfg.x - archCfg.postHalfSpan), gz - archCfg.z) < 0.92) continue;
+      if (Math.hypot(gx - (archCfg.x + archCfg.postHalfSpan), gz - archCfg.z) < 0.92) continue;
+      /* Exclude signpost base */
+      if (spCfg && Math.hypot(gx - spCfg.x, gz - spCfg.z) < 0.72) continue;
+      /* Exclude Victorian lantern stone bases */
+      var blocked = false;
+      for (var lni = 0; lni < lanternList.length; lni++) {
+        if (Math.hypot(gx - lanternList[lni][0], gz - lanternList[lni][1]) < 0.68) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      /* Exclude sakura & weeping willow tree trunks */
+      for (var ski = 0; ski < sakuraList.length; ski++) {
+        var sk = sakuraList[ski];
+        if (Math.hypot(gx - sk[0], gz - sk[1]) < Math.max(0.85, 0.95 * (sk[2] || 1))) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      for (var wli = 0; wli < willowList.length; wli++) {
+        var wl = willowList[wli];
+        if (Math.hypot(gx - wl[0], gz - wl[1]) < 1.15) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      /* Exclude rotated bench footprints */
+      for (var bci = 0; bci < benchList.length; bci++) {
+        var bn = benchList[bci];
+        var bdx = gx - bn.x, bdz = gz - bn.z;
+        var bCos = Math.cos(bn.rotY), bSin = Math.sin(bn.rotY);
+        var blx = bdx * bCos - bdz * bSin;
+        var blz = bdx * bSin + bdz * bCos;
+        if (Math.abs(blx) < 1.18 && Math.abs(blz) < 0.68) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      /* Exclude flower beds AND cobblestone edging curbs (curbs reach ~0.54m beyond bed edge) */
       for (var li = 0; li < LAYOUT.lanes.length; li++) {
         var l = LAYOUT.lanes[li];
         var sub = l.subBeds || [l];
         for (var bi = 0; bi < sub.length; bi++) {
           var sb = sub[bi];
-          if (gx > sb.xMin - 0.15 && gx < sb.xMax + 0.15 && gz > sb.zMin - 0.15 && gz < sb.zMax + 0.15) { inBed = true; break; }
+          if (gx > sb.xMin - 0.62 && gx < sb.xMax + 0.62 && gz > sb.zMin - 0.62 && gz < sb.zMax + 0.62) { blocked = true; break; }
         }
-        if (inBed) break;
+        if (blocked) break;
       }
-      if (inBed) continue;
+      if (blocked) continue;
       pts.push({ x: gx, z: gz });
     }
 
@@ -1220,13 +1273,13 @@
     }), shared, { swayAmp: 0.06, swayFreq: 1.4, sss: 0.52, glowBoost: 0.20, heightNorm: 1.0 }));
 
     var shrubPts = [
-      [-6.5, 31.8], [6.5, 31.8], [-11.5, 30.2], [11.5, 30.2],
+      [-6.5, 31.8], [7.0, 34.2], [-13.2, 32.0], [13.2, 32.0],
       [-24.2, 24.5], [24.2, 24.5], [-24.5, 16.5], [24.5, 16.5],
       [-29.8, 7.5], [29.8, 7.5], [-29.8, -5.5], [29.8, -5.5],
       [-26.2, -16.0], [26.2, -16.0], [-25.5, -25.2], [25.5, -25.2],
       [-7.4, -27.5], [7.4, -27.5], [-8.8, -22.2], [8.8, -22.2],
       [-15.2, 28.0], [15.2, 28.0], [-18.4, -30.5], [18.4, -30.5],
-      [-6.2, 16.2], [6.2, 16.2], [-15.8, -6.8], [15.8, -6.8]
+      [-6.2, 16.2], [6.2, 16.2], [-18.2, -8.2], [18.2, -8.2]
     ];
     var bInst = track(new THREE.InstancedMesh(boxGeo, boxMat, shrubPts.length));
     var hInst = track(new THREE.InstancedMesh(hydGeo, hydMat, shrubPts.length));
@@ -1267,14 +1320,25 @@
     }), shared, { swayAmp: 0.09, swayFreq: 1.48, sss: 0.52, heightNorm: 0.85 }));
 
     var fernN = isMobile ? 24 : 38;
+    var fernHalfN = Math.floor(fernN / 2);
+    var fernGap = 0.36; // Keeps south entrance (+Z) and north gazebo (-Z) paths wide open
+    var fernArcSpan = Math.PI - fernGap * 2;
     var fernInst = track(new THREE.InstancedMesh(fernGeo, fernMat, fernN));
     for (var fi = 0; fi < fernN; fi++) {
-      var fa = (fi / fernN) * Math.PI * 2 + (rng() - 0.5) * 0.2;
-      var fr = LAYOUT.pond.waterRadius + 0.85 + rng() * 0.95;
-      var fx = Math.cos(fa) * fr, fz = Math.sin(fa) * fr;
+      var isWest = fi >= fernHalfN;
+      var arcIdx = isWest ? (fi - fernHalfN) : fi;
+      var arcCnt = isWest ? (fernN - fernHalfN) : fernHalfN;
+      var arcStart = isWest ? (Math.PI * 0.5 + fernGap) : (-Math.PI * 0.5 + fernGap);
+      var tArc = (arcIdx + 0.5) / arcCnt;
+      var fa = arcStart + tArc * fernArcSpan + (rng() - 0.5) * 0.14;
+      fa = Math.max(arcStart + 0.02, Math.min(arcStart + fernArcSpan - 0.02, fa));
+      /* Tuck ferns along rocky shoreline inside gravel promenade (inner edge r=9.65) */
+      var fr = LAYOUT.pond.waterRadius + 0.25 + rng() * 0.35;
+      var fx = LAYOUT.pond.x + Math.cos(fa) * fr;
+      var fz = LAYOUT.pond.z + Math.sin(fa) * fr;
       dummy.position.set(fx, getY(fx, fz) - 0.02, fz);
       dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.setScalar(0.68 + rng() * 0.52);
+      dummy.scale.setScalar(0.58 + rng() * 0.34);
       dummy.updateMatrix();
       fernInst.setMatrixAt(fi, dummy.matrix);
     }
@@ -1517,13 +1581,14 @@
     frameShape.lineTo(-0.34, 0);
     var legGeo = track(new THREE.ExtrudeGeometry(frameShape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1 }));
     legGeo.translate(0, 0, -0.0275);
-    legGeo.rotateY(Math.PI / 2);
+    legGeo.rotateY(-Math.PI / 2);
 
     var slatGeo = track(new THREE.BoxGeometry(1.78, 0.036, 0.092));
 
     LAYOUT.benches.forEach(function (b) {
       var bg = new THREE.Group();
-      bg.position.set(b.x, S.getTerrainY(b.x, b.z, LAYOUT), b.z);
+      var by = S.getTerrainY(b.x, b.z, LAYOUT);
+      bg.position.set(b.x, by, b.z);
       bg.rotation.y = b.rotY;
       [-0.78, 0.78].forEach(function (lx) {
         var leg = new THREE.Mesh(legGeo, ironMat);
@@ -1543,7 +1608,7 @@
         bg.add(back);
       }
       scene.add(bg);
-      addContactAO(scene, b.x, b.z, 0, 1.25, 0.75, 0.56, T.contactAOTex, track, aoCache);
+      addContactAO(scene, b.x, b.z, by, 1.25, 0.75, 0.56, T.contactAOTex, track, aoCache, b.rotY);
     });
   }
 
@@ -1566,7 +1631,8 @@
 
     var lanterns = [];
     var lights = [];
-    var keyIndices = [0, 1, 2, 5, 10]; // Real dynamic PointLights at arch, gazebo & pond approach!
+    // Balanced dynamic PointLights covering south arch, pond approaches, flanks & north gazebo steps
+    var keyIndices = ctx.isMobile ? [1, 4, 8, 10, 11] : [1, 4, 7, 8, 10, 11];
 
     lanternPts.forEach(function (pt, i) {
       var lx = pt[0], lz = pt[2], ly = getY(lx, lz);
@@ -1590,10 +1656,11 @@
       lanterns.push({ group: lg, bulb: bulb, halo: halo, phase: i * 1.37 });
 
       if (keyIndices.indexOf(i) !== -1) {
-        var pl = new THREE.PointLight(0xffb866, 1.25, 17, 1.6);
+        var baseInt = i === 1 ? 1.32 : (i === 8 ? 1.28 : 1.08);
+        var pl = new THREE.PointLight(0xffb866, baseInt, 19, 1.55);
         pl.position.set(lx, ly + 3.04, lz);
         scene.add(pl);
-        lights.push({ light: pl, base: i === 1 ? 1.55 : 1.05, phase: i * 1.9 });
+        lights.push({ light: pl, base: baseInt, phase: i * 1.9 });
       }
     });
     return { lanterns: lanterns, lights: lights };
@@ -1688,7 +1755,11 @@
         Golden Pollen, Falling Petals, Rain Streaks, Golden Hour God-Rays)
      ------------------------------------------------------------------------ */
   function buildWildlifeAndFX(ctx) {
-    var scene = ctx.scene, T = ctx.T, shared = ctx.shared;
+    var scene = ctx.scene, T = ctx.T, S = ctx.S, shared = ctx.shared;
+    var LAYOUT = ctx.LAYOUT;
+    var fb = ctx.FENCE_BOUNDS || (LAYOUT && LAYOUT.fence) || { xMin: -ctx.FENCE_POS, xMax: ctx.FENCE_POS, zMin: -ctx.FENCE_POS, zMax: ctx.FENCE_POS };
+    var wb = ctx.WORLD_BOUNDS || (LAYOUT && LAYOUT.worldBounds) || { xMin: fb.xMin + 2, xMax: fb.xMax - 2, zMin: fb.zMin + 2, zMax: fb.zMax - 2 };
+    var getWalkY = function (x, z) { return S && S.getWalkableY ? S.getWalkableY(x, z, LAYOUT) : 0; };
     var track = ctx.track, isMobile = ctx.isMobile, moodCur = ctx.moodCur;
     var rng = T.createRng(91243);
 
@@ -1706,8 +1777,9 @@
       var lw = new THREE.Mesh(wingGeo, bm); lw.scale.x = -1;
       var rw = new THREE.Mesh(wingGeo, bm);
       bg.add(lw, rw);
-      var bx = (rng() - 0.5) * 34, bz = (rng() - 0.5) * 34;
-      bg.position.set(bx, 1.4 + rng() * 1.4, bz);
+      var bx = (wb.xMin + 2.0) + rng() * (wb.xMax - wb.xMin - 4.0);
+      var bz = (wb.zMin + 2.0) + rng() * (wb.zMax - wb.zMin - 4.0);
+      bg.position.set(bx, Math.max(getWalkY(bx, bz) + 0.85, 1.4 + rng() * 1.4), bz);
       scene.add(bg);
       butterflies.push({ group: bg, lw: lw, rw: rw, x: bx, z: bz, y: bg.position.y, ang: rng() * Math.PI * 2, spd: 0.9 + rng() * 0.8, ph: rng() * 10, scatterBoost: 0 });
     }
@@ -1748,9 +1820,11 @@
     var ffPos = new Float32Array(ffCount * 3);
     var ffPhase = new Float32Array(ffCount);
     for (var fi = 0; fi < ffCount; fi++) {
-      ffPos[fi * 3] = (rng() - 0.5) * 44;
-      ffPos[fi * 3 + 1] = 0.6 + rng() * 3.8;
-      ffPos[fi * 3 + 2] = (rng() - 0.5) * 48;
+      var ffx = (wb.xMin + 1.5) + rng() * (wb.xMax - wb.xMin - 3.0);
+      var ffz = (wb.zMin + 1.5) + rng() * (wb.zMax - wb.zMin - 3.0);
+      ffPos[fi * 3] = ffx;
+      ffPos[fi * 3 + 1] = Math.max(0.0, getWalkY(ffx, ffz)) + 0.6 + rng() * 3.8;
+      ffPos[fi * 3 + 2] = ffz;
       ffPhase[fi] = rng() * Math.PI * 2;
     }
     var ffGeo = track(new THREE.BufferGeometry());
@@ -1793,7 +1867,9 @@
     var petalData = [];
     for (var pi = 0; pi < petalCount; pi++) {
       petalData.push({
-        x: (rng() - 0.5) * 34, y: 0.6 + rng() * 9.5, z: (rng() - 0.5) * 40,
+        x: (wb.xMin + 1.0) + rng() * (wb.xMax - wb.xMin - 2.0),
+        y: 0.6 + rng() * 9.5,
+        z: (wb.zMin + 1.0) + rng() * (wb.zMax - wb.zMin - 2.0),
         vy: 0.42 + rng() * 0.45, ph: rng() * Math.PI * 2, spin: 0.8 + rng() * 1.4,
         col: pi % 3 === 0 ? 0xffc6db : pi % 3 === 1 ? 0xffe4ee : 0xf4a8c8
       });
@@ -1807,7 +1883,9 @@
     var rainN = isMobile ? 420 : 820;
     var rArr = new Float32Array(rainN * 6);
     for (var ri = 0; ri < rainN; ri++) {
-      var rx = (rng() - 0.5) * 52, ry = rng() * 18, rz = (rng() - 0.5) * 52;
+      var rx = fb.xMin + rng() * (fb.xMax - fb.xMin);
+      var ry = rng() * 18;
+      var rz = fb.zMin + rng() * (fb.zMax - fb.zMin);
       rArr[ri * 6] = rx; rArr[ri * 6 + 1] = ry; rArr[ri * 6 + 2] = rz;
       rArr[ri * 6 + 3] = rx - 0.16; rArr[ri * 6 + 4] = ry - 0.82; rArr[ri * 6 + 5] = rz;
     }
