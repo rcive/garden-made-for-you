@@ -1,5 +1,5 @@
 /* ==========================================================================
-   A GARDEN MADE OF YOU — 3D INTERACTIONS (interactions3d.js) v2.2
+   A GARDEN MADE OF YOU — 3D INTERACTIONS (interactions3d.js) v2.3
    Three.js r128 · Single Source of Truth (window.GardenCatalog)
    21 Collectible Flowers · 8 Bilingual Notes · Wish Pond · Butterfly Scatter
    Gazebo Letter -> Scene 04 · Bouquet Drawer · LocalStorage Sync
@@ -136,7 +136,10 @@
     totalFlowers: TOTAL_FLOWERS,
     totalNotes: TOTAL_NOTES,
     samplePreviewIds: SAMPLE_PREVIEW_IDS,
-    getFlower: function (id) { return FLOWER_CATALOG[id] || null; }
+    getFlower: function (id) {
+      if (typeof id !== "string") return null;
+      return Object.prototype.hasOwnProperty.call(FLOWER_CATALOG, id) ? FLOWER_CATALOG[id] : null;
+    }
   };
 
   var THREE = window.THREE;
@@ -162,7 +165,14 @@
   var flowerEntries = [];
   var noteEntries = [];
   var flyingPickups = [];
+  var pickupAssetCache = null;
+  var pickupAssetCacheOwner = null;
+  var tmpHandTarget = new THREE.Vector3();
+  var PICKUP_HOLD_DELAY_MS = 340;
   var progress = loadProgress();
+  var heldFlowerIds = progress.flowers.slice();
+  var pickupQueue = [];
+  var pickupQueueTimer = 0;
   syncSharedProgress();
   var activeTarget = null; // { type, item, entry, dist }
   var wishIndex = 0;
@@ -178,7 +188,6 @@
   var drawerActionListeners = [];
   var gardenReadyHandler = null;
   var returnExploreTimer = 0;
-  var heldFlowersTimer = 0;
   var finaleTimer = 0;
   var attachHeldTimer = 0;
   var ownedGroups = [];
@@ -244,9 +253,15 @@
     }
   }
 
+  function clearPickupQueue(resetHeld) {
+    if (pickupQueueTimer) { clearTimeout(pickupQueueTimer); pickupQueueTimer = 0; }
+    pickupQueue.length = 0;
+    if (resetHeld) heldFlowerIds.length = 0;
+  }
+
   function clearAllTimers() {
     if (returnExploreTimer) { clearTimeout(returnExploreTimer); returnExploreTimer = 0; }
-    if (heldFlowersTimer) { clearTimeout(heldFlowersTimer); heldFlowersTimer = 0; }
+    clearPickupQueue(false);
     if (finaleTimer) { clearTimeout(finaleTimer); finaleTimer = 0; }
     if (attachHeldTimer) { clearTimeout(attachHeldTimer); attachHeldTimer = 0; }
   }
@@ -276,17 +291,153 @@
     }
   }
 
+  function getCatalogFlower(id) {
+    if (typeof id !== "string") return null;
+    if (window.GardenCatalog && typeof window.GardenCatalog.getFlower === "function") {
+      return window.GardenCatalog.getFlower(id) || null;
+    }
+    return Object.prototype.hasOwnProperty.call(FLOWER_CATALOG, id) ? FLOWER_CATALOG[id] : null;
+  }
+
+  function cloneFlowerMeta(item) {
+    if (!item) return null;
+    return {
+      id: item.id,
+      species: item.species,
+      label: item.label,
+      labelBn: item.labelBn,
+      color: item.color,
+      x: item.x,
+      z: item.z,
+      h: item.h
+    };
+  }
+
+  function sanitizeFlowerIds(rawFlowers) {
+    if (!Array.isArray(rawFlowers)) {
+      return { ids: [], changed: rawFlowers !== undefined };
+    }
+    var clean = [];
+    var seen = Object.create(null);
+    var changed = false;
+    for (var i = 0; i < rawFlowers.length; i++) {
+      var raw = rawFlowers[i];
+      if (typeof raw !== "string") {
+        changed = true;
+        continue;
+      }
+      var trimmed = raw.trim();
+      if (!trimmed) {
+        changed = true;
+        continue;
+      }
+      var item = getCatalogFlower(trimmed);
+      if (!item || typeof item.id !== "string") {
+        changed = true;
+        continue;
+      }
+      var canonicalId = item.id;
+      if (canonicalId !== raw) {
+        changed = true;
+      }
+      if (seen[canonicalId]) {
+        changed = true;
+        continue;
+      }
+      seen[canonicalId] = true;
+      clean.push(canonicalId);
+    }
+    return { ids: clean, changed: changed };
+  }
+
+  var VALID_NOTE_IDS = Object.create(null);
+  for (var vni = 0; vni < NOTE_ITEMS.length; vni++) {
+    if (NOTE_ITEMS[vni] && typeof NOTE_ITEMS[vni].id === "string") {
+      VALID_NOTE_IDS[NOTE_ITEMS[vni].id] = NOTE_ITEMS[vni].id;
+    }
+  }
+
+  function sanitizeNoteIds(rawNotes) {
+    if (!Array.isArray(rawNotes)) {
+      return { ids: [], changed: rawNotes !== undefined };
+    }
+    var clean = [];
+    var seen = Object.create(null);
+    var changed = false;
+    for (var i = 0; i < rawNotes.length; i++) {
+      var raw = rawNotes[i];
+      if (typeof raw !== "string") {
+        changed = true;
+        continue;
+      }
+      var trimmed = raw.trim();
+      if (!trimmed) {
+        changed = true;
+        continue;
+      }
+      var canonicalId = Object.prototype.hasOwnProperty.call(VALID_NOTE_IDS, trimmed)
+        ? VALID_NOTE_IDS[trimmed]
+        : null;
+      if (!canonicalId) {
+        changed = true;
+        continue;
+      }
+      if (canonicalId !== raw) {
+        changed = true;
+      }
+      if (seen[canonicalId]) {
+        changed = true;
+        continue;
+      }
+      seen[canonicalId] = true;
+      clean.push(canonicalId);
+    }
+    return { ids: clean, changed: changed };
+  }
+
+  function sanitizeWishes(rawWishes) {
+    if (typeof rawWishes === "number" && isFinite(rawWishes) && rawWishes >= 0) {
+      var floored = Math.floor(rawWishes);
+      return { value: floored, changed: floored !== rawWishes };
+    }
+    return { value: 0, changed: rawWishes !== undefined };
+  }
+
+  function hasCollectedFlower(id) {
+    return typeof id === "string" && progress.flowers.indexOf(id) !== -1;
+  }
+
+  function isFlowerQueued(id) {
+    if (typeof id !== "string") return false;
+    for (var i = 0; i < pickupQueue.length; i++) {
+      if (pickupQueue[i] && pickupQueue[i].id === id) return true;
+    }
+    return false;
+  }
+
   function loadProgress() {
     var empty = { flowers: [], notes: [], wishes: 0 };
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return empty;
       var parsed = JSON.parse(raw);
-      return {
-        flowers: Array.isArray(parsed.flowers) ? parsed.flowers : [],
-        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-        wishes: typeof parsed.wishes === "number" ? parsed.wishes : 0
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return empty;
+      }
+      var flowerCheck = sanitizeFlowerIds(parsed.flowers);
+      var noteCheck = sanitizeNoteIds(parsed.notes);
+      var wishCheck = sanitizeWishes(parsed.wishes);
+      var cleanProgress = {
+        flowers: flowerCheck.ids,
+        notes: noteCheck.ids,
+        wishes: wishCheck.value
       };
+      if (flowerCheck.changed || noteCheck.changed || wishCheck.changed) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanProgress));
+        } catch (_) {}
+      }
+      return cleanProgress;
     } catch (_) {
       return empty;
     }
@@ -299,19 +450,81 @@
     syncSharedProgress();
   }
 
-  function getCollectedColors() {
-    var cols = [];
-    progress.flowers.forEach(function (id) {
-      var item = FLOWER_CATALOG[id];
-      if (item) cols.push(item.color);
+  function getFlowerMetaList(idList) {
+    var list = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < idList.length; i++) {
+      var item = getCatalogFlower(idList[i]);
+      if (!item || seen[item.id]) continue;
+      seen[item.id] = true;
+      list.push(cloneFlowerMeta(item));
+    }
+    return list;
+  }
+
+  function getCollectedFlowers() {
+    return getFlowerMetaList(progress.flowers);
+  }
+
+  function getHeldFlowers() {
+    return getFlowerMetaList(heldFlowerIds);
+  }
+
+  function syncHeldFlowers() {
+    if (disposed || !window.Character3D || typeof window.Character3D.setHeldFlowers !== "function") {
+      return false;
+    }
+    window.Character3D.setHeldFlowers(getHeldFlowers());
+    return true;
+  }
+
+  function flushPickupQueue() {
+    pickupQueueTimer = 0;
+    if (disposed || !pickupQueue.length) return;
+
+    var now = Date.now();
+    var added = false;
+
+    // Always consume at least the head item when the timer fires (safe for both real & fake timers)
+    var first = pickupQueue.shift();
+    if (first && first.id && heldFlowerIds.indexOf(first.id) === -1) {
+      heldFlowerIds.push(first.id);
+      added = true;
+    }
+
+    // Drain any additional queued items whose scheduled time has also arrived
+    while (pickupQueue.length && pickupQueue[0].readyAt <= now) {
+      var next = pickupQueue.shift();
+      if (next && next.id && heldFlowerIds.indexOf(next.id) === -1) {
+        heldFlowerIds.push(next.id);
+        added = true;
+      }
+    }
+
+    if (added) {
+      syncHeldFlowers();
+    }
+
+    if (pickupQueue.length) {
+      var nextDelay = Math.max(0, Math.min(PICKUP_HOLD_DELAY_MS, pickupQueue[0].readyAt - Date.now()));
+      pickupQueueTimer = setTimeout(flushPickupQueue, nextDelay);
+    }
+  }
+
+  function enqueuePickup(item) {
+    if (disposed || !item || typeof item.id !== "string") return;
+    if (isFlowerQueued(item.id) || heldFlowerIds.indexOf(item.id) !== -1) return;
+    pickupQueue.push({
+      id: item.id,
+      readyAt: Date.now() + PICKUP_HOLD_DELAY_MS
     });
-    return cols;
+    if (!pickupQueueTimer) {
+      pickupQueueTimer = setTimeout(flushPickupQueue, PICKUP_HOLD_DELAY_MS);
+    }
   }
 
   function syncSharedProgress() {
-    var pickedList = progress.flowers.map(function (id) {
-      return FLOWER_CATALOG[id];
-    }).filter(Boolean);
+    var pickedList = getCollectedFlowers();
     window.GardenProgress = {
       flowers: progress.flowers.slice(),
       flowerDetails: pickedList,
@@ -597,7 +810,7 @@
     } else {
       html += '<div class="g3d-bq-grid">';
       progress.flowers.forEach(function (id) {
-        var found = FLOWER_CATALOG[id];
+        var found = getCatalogFlower(id);
         if (!found) return;
         html += '<span class="g3d-bq-pill"><span class="g3d-bq-dot" style="background:' + hexCss(found.color) + '"></span>' + found.labelBn + '</span>';
       });
@@ -638,10 +851,9 @@
 
   function resetProgress() {
     if (disposed) return;
-    if (heldFlowersTimer) {
-      clearTimeout(heldFlowersTimer);
-      heldFlowersTimer = 0;
-    }
+    clearPickupQueue(true);
+    disposeFlyingPickups();
+    activeTarget = null;
     progress = { flowers: [], notes: [], wishes: 0 };
     wishIndex = 0;
     saveProgress();
@@ -668,28 +880,93 @@
   /* ------------------------------------------------------------------------
      Build 3D Collectible Flowers & Hidden Note Pedestals
      ------------------------------------------------------------------------ */
+  function getBouquetBuilderApi() {
+    var api = window.Bouquet3D;
+    if (api && typeof api.buildFlowerHead === "function") return api;
+    return null;
+  }
+
+  function disposePickupAssetCache() {
+    if (!pickupAssetCache) {
+      pickupAssetCacheOwner = null;
+      return;
+    }
+    var oldCache = pickupAssetCache;
+    var oldOwner = pickupAssetCacheOwner;
+    pickupAssetCache = null;
+    pickupAssetCacheOwner = null;
+    if (oldOwner && typeof oldOwner.disposeFlowerAssetCache === "function") {
+      try { oldOwner.disposeFlowerAssetCache(oldCache); return; } catch (_) {}
+    }
+    var bApi = getBouquetBuilderApi();
+    if (bApi && typeof bApi.disposeFlowerAssetCache === "function") {
+      try { bApi.disposeFlowerAssetCache(oldCache); return; } catch (_) {}
+    }
+    if (typeof oldCache.dispose === "function") {
+      try { oldCache.dispose(); } catch (_) {}
+    }
+  }
+
+  function ensurePickupAssetCache() {
+    var bApi = getBouquetBuilderApi();
+    if (!bApi || typeof bApi.createFlowerAssetCache !== "function") return null;
+    if (pickupAssetCache && !pickupAssetCache._disposed && pickupAssetCacheOwner === bApi) {
+      return pickupAssetCache;
+    }
+    if (pickupAssetCache && flyingPickups.length > 0) {
+      return null; // avoid pulling shared cache out from under active flyers
+    }
+    disposePickupAssetCache();
+    try {
+      var created = bApi.createFlowerAssetCache();
+      if (created) {
+        pickupAssetCache = created;
+        pickupAssetCacheOwner = bApi;
+        return created;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function disposeFlyingPickupEntry(fp) {
+    if (!fp) return;
+    if (scene && fp.mesh) {
+      try { scene.remove(fp.mesh); } catch (_) {}
+    }
+    if (fp.ownCache) {
+      var bApi = fp.cacheOwner || getBouquetBuilderApi();
+      if (bApi && typeof bApi.disposeFlowerAssetCache === "function") {
+        try { bApi.disposeFlowerAssetCache(fp.ownCache); } catch (_) {}
+      } else if (typeof fp.ownCache.dispose === "function") {
+        try { fp.ownCache.dispose(); } catch (_) {}
+      }
+      fp.ownCache = null;
+      return;
+    }
+    if (fp.usesSharedCache || fp.sharedClone) {
+      return;
+    }
+    if (fp.geo && typeof fp.geo.dispose === "function") {
+      try { fp.geo.dispose(); } catch (_) {}
+    } else if (fp.mesh && fp.mesh.geometry && typeof fp.mesh.geometry.dispose === "function") {
+      try { fp.mesh.geometry.dispose(); } catch (_) {}
+    }
+    if (fp.mat && typeof fp.mat.dispose === "function") {
+      try { fp.mat.dispose(); } catch (_) {}
+    } else if (fp.mesh && fp.mesh.material && typeof fp.mesh.material.dispose === "function") {
+      try { fp.mesh.material.dispose(); } catch (_) {}
+    }
+  }
+
   function disposeFlyingPickups() {
     while (flyingPickups.length > 0) {
-      var fp = flyingPickups.pop();
-      if (!fp) continue;
-      if (scene && fp.mesh) {
-        try { scene.remove(fp.mesh); } catch (_) {}
-      }
-      if (fp.geo && typeof fp.geo.dispose === "function") {
-        try { fp.geo.dispose(); } catch (_) {}
-      } else if (fp.mesh && fp.mesh.geometry && typeof fp.mesh.geometry.dispose === "function") {
-        try { fp.mesh.geometry.dispose(); } catch (_) {}
-      }
-      if (fp.mat && typeof fp.mat.dispose === "function") {
-        try { fp.mat.dispose(); } catch (_) {}
-      } else if (fp.mesh && fp.mesh.material && typeof fp.mesh.material.dispose === "function") {
-        try { fp.mesh.material.dispose(); } catch (_) {}
-      }
+      disposeFlyingPickupEntry(flyingPickups.pop());
     }
   }
 
   function disposeCollectibles() {
     disposeFlyingPickups();
+    disposePickupAssetCache();
 
     var seenRes = [];
     for (var gi = 0; gi < ownedGroups.length; gi++) {
@@ -946,6 +1223,8 @@
       });
 
       // Apply saved state to HUD & held mini bouquet
+      clearPickupQueue(false);
+      heldFlowerIds = progress.flowers.slice();
       syncSharedProgress();
       if (g3d && typeof g3d.setStats === "function") {
         g3d.setStats({
@@ -955,9 +1234,7 @@
           totalNotes: TOTAL_NOTES
         });
       }
-      if (window.Character3D && window.Character3D.setHeldFlowers) {
-        window.Character3D.setHeldFlowers(getCollectedColors());
-      }
+      syncHeldFlowers();
     } catch (err) {
       disposeCollectibles();
       throw err;
@@ -968,10 +1245,24 @@
      Interaction Actions
      ------------------------------------------------------------------------ */
   function collectFlower(entry) {
-    if (disposed || !g3d || !scene || !entry || entry.collected) return;
+    if (disposed || !g3d || !scene || !entry || !entry.item) return false;
+    var catalogItem = getCatalogFlower(entry.item.id);
+    if (!catalogItem) return false;
+    var flowerId = catalogItem.id;
+    if (entry.collected || hasCollectedFlower(flowerId) || isFlowerQueued(flowerId)) {
+      entry.collected = true;
+      if (entry.group) entry.group.visible = false;
+      if (activeTarget && activeTarget.type === "flower" && activeTarget.entry === entry) {
+        activeTarget = null;
+      }
+      return false;
+    }
     entry.collected = true;
+    if (activeTarget && activeTarget.type === "flower" && activeTarget.entry === entry) {
+      activeTarget = null;
+    }
 
-    progress.flowers.push(entry.item.id);
+    progress.flowers.push(flowerId);
     saveProgress();
 
     var isAllDone = progress.flowers.length === TOTAL_FLOWERS;
@@ -981,23 +1272,72 @@
       window.Character3D.triggerAction(isAllDone ? "joy" : "pick", isAllDone ? 1.15 : 0.9);
     }
 
-    // Spawn flying pickup animation from flower spot to character hand
+    // Spawn species-accurate flying pickup animation targeting character's live animated hand
     var baseY = typeof entry.baseY === "number" ? entry.baseY : sampleGroundY(entry.item.x, entry.item.z);
     var startY = baseY + entry.item.h + 0.1;
-    var flyMat = null;
-    var flyGeo = null;
-    var flyOrb = null;
+    var targetHand = "right";
+    if (window.Character3D) {
+      if (!isAllDone && typeof window.Character3D.getActivePickHand === "function") {
+        targetHand = window.Character3D.getActivePickHand();
+      } else if (typeof window.Character3D.getFreeHand === "function") {
+        targetHand = window.Character3D.getFreeHand();
+      }
+    }
+    var pickupEntry = null;
     try {
-      flyMat = new THREE.MeshBasicMaterial({ color: entry.item.color });
-      flyGeo = new THREE.DodecahedronGeometry(0.14, 0);
-      flyOrb = new THREE.Mesh(flyGeo, flyMat);
-      flyOrb.position.set(entry.item.x, startY, entry.item.z);
-      scene.add(flyOrb);
-      flyingPickups.push({ mesh: flyOrb, geo: flyGeo, mat: flyMat, t: 0, dur: 0.56, sx: entry.item.x, sy: startY, sz: entry.item.z });
+      var bApi = getBouquetBuilderApi();
+      var flyMesh = null;
+      var usesSharedCache = false;
+      var ownCache = null;
+      var sharedClone = false;
+      var baseScale = 1.05;
+      var endScale = 0.36;
+
+      if (bApi) {
+        var sharedCache = ensurePickupAssetCache();
+        flyMesh = bApi.buildFlowerHead(entry.item.species, entry.item.color, sharedCache);
+        if (flyMesh) {
+          if (flyMesh.userData && flyMesh.userData._bouquetAssetCache) {
+            ownCache = flyMesh.userData._bouquetAssetCache;
+            delete flyMesh.userData._bouquetAssetCache;
+          } else if (sharedCache) {
+            usesSharedCache = true;
+          }
+        }
+      }
+
+      if (!flyMesh && entry.head && typeof entry.head.clone === "function") {
+        flyMesh = entry.head.clone(true);
+        sharedClone = true;
+        baseScale = 0.95;
+        endScale = 0.34;
+      }
+
+      if (flyMesh) {
+        flyMesh.position.set(entry.item.x, startY, entry.item.z);
+        flyMesh.scale.setScalar(baseScale);
+        scene.add(flyMesh);
+        pickupEntry = {
+          mesh: flyMesh,
+          usesSharedCache: usesSharedCache,
+          ownCache: ownCache,
+          cacheOwner: bApi,
+          sharedClone: sharedClone,
+          geo: null,
+          mat: null,
+          targetHand: targetHand,
+          baseScale: baseScale,
+          endScale: endScale,
+          t: 0,
+          dur: 0.56,
+          sx: entry.item.x,
+          sy: startY,
+          sz: entry.item.z
+        };
+        flyingPickups.push(pickupEntry);
+      }
     } catch (_) {
-      if (flyOrb && scene) { try { scene.remove(flyOrb); } catch (_e) {} }
-      if (flyGeo && typeof flyGeo.dispose === "function") { try { flyGeo.dispose(); } catch (_e) {} }
-      if (flyMat && typeof flyMat.dispose === "function") { try { flyMat.dispose(); } catch (_e) {} }
+      disposeFlyingPickupEntry(pickupEntry);
     }
 
     entry.group.visible = false;
@@ -1009,22 +1349,14 @@
       totalNotes: TOTAL_NOTES
     });
 
-    if (heldFlowersTimer) {
-      clearTimeout(heldFlowersTimer);
-      heldFlowersTimer = 0;
-    }
-    heldFlowersTimer = setTimeout(function () {
-      heldFlowersTimer = 0;
-      if (!disposed && window.Character3D && window.Character3D.setHeldFlowers) {
-        window.Character3D.setHeldFlowers(getCollectedColors());
-      }
-    }, 340);
+    enqueuePickup(catalogItem);
 
     if (isAllDone) {
       g3d.showToast("সব " + TOTAL_FLOWERS + "টি ফুল সংগ্রহ সম্পূর্ণ! ✨ Full Bouquet ready", 3200);
     } else {
       g3d.showToast(entry.item.labelBn + " সংগ্রহ করলে (" + progress.flowers.length + "/" + TOTAL_FLOWERS + ")", 2100);
     }
+    return true;
   }
 
   function readNote(entry) {
@@ -1126,31 +1458,34 @@
       }
     }
 
-    // Update flying flower pickup orbs converging toward player's hand
+    // Update flying species flowers converging toward character's live animated hand
+    var charApi = window.Character3D;
     for (var f = flyingPickups.length - 1; f >= 0; f--) {
       var fp = flyingPickups[f];
       fp.t += dt / fp.dur;
       var u = Math.min(1, fp.t);
       var ease = 1 - Math.pow(1 - u, 3);
-      fp.mesh.position.x = fp.sx + (player.x - fp.sx) * ease;
-      fp.mesh.position.z = fp.sz + (player.z - fp.sz) * ease;
-      fp.mesh.position.y = fp.sy + (player.y + 1.15 - fp.sy) * ease + Math.sin(u * Math.PI) * 0.95;
-      fp.mesh.scale.setScalar(Math.max(0.1, 1 - u * 0.75));
-      fp.mesh.rotation.y += dt * 6;
+      var tx = player.x;
+      var ty = player.y + 1.15;
+      var tz = player.z;
+      if (charApi && typeof charApi.getHandWorldPosition === "function") {
+        var handPos = charApi.getHandWorldPosition(fp.targetHand || "free", tmpHandTarget);
+        if (handPos && isFinite(handPos.x) && isFinite(handPos.y) && isFinite(handPos.z)) {
+          tx = handPos.x;
+          ty = handPos.y;
+          tz = handPos.z;
+        }
+      }
+      fp.mesh.position.x = fp.sx + (tx - fp.sx) * ease;
+      fp.mesh.position.z = fp.sz + (tz - fp.sz) * ease;
+      fp.mesh.position.y = fp.sy + (ty - fp.sy) * ease + Math.sin(u * Math.PI) * 0.72;
+      var scFrom = typeof fp.baseScale === "number" ? fp.baseScale : 1.0;
+      var scTo = typeof fp.endScale === "number" ? fp.endScale : 0.36;
+      fp.mesh.scale.setScalar(Math.max(0.1, scFrom + (scTo - scFrom) * ease));
+      fp.mesh.rotation.y += dt * 4.2;
+      fp.mesh.rotation.x = Math.sin(u * Math.PI) * 0.35;
       if (u >= 1) {
-        if (scene && fp.mesh) {
-          try { scene.remove(fp.mesh); } catch (_) {}
-        }
-        if (fp.geo && typeof fp.geo.dispose === "function") {
-          try { fp.geo.dispose(); } catch (_) {}
-        } else if (fp.mesh && fp.mesh.geometry && typeof fp.mesh.geometry.dispose === "function") {
-          try { fp.mesh.geometry.dispose(); } catch (_) {}
-        }
-        if (fp.mat && typeof fp.mat.dispose === "function") {
-          try { fp.mat.dispose(); } catch (_) {}
-        } else if (fp.mesh && fp.mesh.material && typeof fp.mesh.material.dispose === "function") {
-          try { fp.mesh.material.dispose(); } catch (_) {}
-        }
+        disposeFlyingPickupEntry(fp);
         flyingPickups.splice(f, 1);
       }
     }
@@ -1188,7 +1523,7 @@
 
     for (var fi = 0; fi < flowerEntries.length; fi++) {
       var fEntry = flowerEntries[fi];
-      if (fEntry.collected) continue;
+      if (fEntry.collected || hasCollectedFlower(fEntry.item.id)) continue;
       var fd = Math.hypot(fEntry.item.x - player.x, fEntry.item.z - player.z);
       if (fd < bestDist) {
         bestDist = fd;
@@ -1269,7 +1604,7 @@
     if (disposed || !built || !raycaster || !g3d || isAnyOverlayOpen()) return false;
 
     // 1. Check flower hit spheres
-    var flowerHits = flowerEntries.filter(function (e) { return !e.collected; }).map(function (e) { return e.hit; });
+    var flowerHits = flowerEntries.filter(function (e) { return !e.collected && !hasCollectedFlower(e.item.id); }).map(function (e) { return e.hit; });
     var fh = raycaster.intersectObjects(flowerHits, false);
     if (fh.length) {
       var fid = fh[0].object.userData.id;
@@ -1360,6 +1695,7 @@
     finalePending = false;
 
     clearAllTimers();
+    clearPickupQueue(true);
     closeAudioContext();
     clearTrackedListeners(drawerActionListeners);
     clearTrackedListeners(moduleListeners);
@@ -1427,8 +1763,8 @@
       }
       attachHeldTimer = setTimeout(function () {
         attachHeldTimer = 0;
-        if (!disposed && window.Character3D && window.Character3D.setHeldFlowers) {
-          window.Character3D.setHeldFlowers(getCollectedColors());
+        if (!disposed) {
+          syncHeldFlowers();
         }
       }, 300);
 

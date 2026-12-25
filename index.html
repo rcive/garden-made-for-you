@@ -739,7 +739,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="gardenTextures.js?v=1"></script>
   <script src="gardenShaders.js?v=1"></script>
-  <script src="gardenAssets.js?v=2"></script>
+  <script src="gardenAssets.js?v=3"></script>
   <script src="garden3d.js?v=9"></script>
   <script>
     /* Ensure Garden3D scene jumps match #progress-nav [data-go-scene] */
@@ -766,10 +766,21 @@
   </script>
   <script src="garden-fix.js?v=3"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" crossorigin="anonymous"></script>
-  <script>window.GARDEN_CHARACTER_GLB = "assets/fatema.glb";</script>
-  <script src="character3d.js?v=5"></script>
-  <script src="interactions3d.js?v=4"></script>
-  <script src="bouquet3d.js?v=6"></script>
+  <script>
+    window.GARDEN_CHARACTER_GLB = "assets/fatema.glb";
+    window.GARDEN_CHARACTER_CONFIG = {
+      targetHeight: 1.68,
+      blink: true,
+      rimLight: true,
+      footRoll: true,
+      hairPhysics: true,
+      skirtWave: true,
+      speedMatchClips: true
+    };
+  </script>
+  <script src="character3d.js?v=10"></script>
+  <script src="interactions3d.js?v=6"></script>
+  <script src="bouquet3d.js?v=7"></script>
   <script>
   /* স্ক্রিনে ডানে-বামে সোয়াইপ করলে যেন অন্য পেজ/সিনে না যায় (শুধু বাটন ক্লিক কাজ করবে) */
   (function () {

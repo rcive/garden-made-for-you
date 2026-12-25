@@ -1,5 +1,6 @@
 /* ==========================================================================
-   A GARDEN MADE OF YOU — 3D INTERACTIVE BOUQUET (bouquet3d.js) v1.2
+   A GARDEN MADE OF YOU — 3D INTERACTIVE BOUQUET (bouquet3d.js) v1.3
+   Phase 4 — Batch 4A: Reusable Flower Builders & Synchronized Wrap Themes
    Three.js r128 · Species-Accurate 3D Blooms · Live Progress Sync
    Reads window.GardenCatalog from interactions3d.js (Zero Duplicate Catalog)
    360° Orbit & Zoom · 3 Wrap Themes · Dedication Card · Composite PNG
@@ -69,6 +70,69 @@
       bgBottom: "#090812"
     }
   };
+
+  var VALID_SPECIES = ["rose", "tulip", "sunflower", "lily", "lavender", "daisy", "marigold"];
+
+  function normalizeSpecies(species) {
+    if (typeof species !== "string") return "marigold";
+    var s = species.trim().toLowerCase();
+    for (var i = 0; i < VALID_SPECIES.length; i++) {
+      if (VALID_SPECIES[i] === s) return s;
+    }
+    return "marigold";
+  }
+
+  function parseColorHex(colorHex, fallback) {
+    if (typeof colorHex === "number" && isFinite(colorHex)) {
+      return (colorHex >>> 0) & 0xffffff;
+    }
+    if (typeof colorHex === "string") {
+      var clean = colorHex.trim().replace(/^#|^0x/i, "");
+      if (/^[0-9a-f]{6}$/i.test(clean)) return parseInt(clean, 16) & 0xffffff;
+      if (/^[0-9a-f]{3}$/i.test(clean)) {
+        return parseInt(clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2], 16) & 0xffffff;
+      }
+    }
+    return typeof fallback === "number" ? (fallback & 0xffffff) : 0xf6b0c8;
+  }
+
+  function cloneWrapTheme(key) {
+    var k = WRAP_THEMES[key] ? key : (WRAP_THEMES[wrapKey] ? wrapKey : "ivory");
+    var src = WRAP_THEMES[k];
+    return {
+      key: k,
+      label: src.label,
+      outer: src.outer,
+      inner: src.inner,
+      ribbon: src.ribbon,
+      emissive: src.emissive,
+      bgTop: src.bgTop,
+      bgBottom: src.bgBottom
+    };
+  }
+
+  function getWrap() {
+    return wrapKey;
+  }
+
+  function getWrapTheme(key) {
+    return cloneWrapTheme(key || wrapKey);
+  }
+
+  function getWrapThemes() {
+    var out = {};
+    var keys = Object.keys(WRAP_THEMES);
+    for (var i = 0; i < keys.length; i++) {
+      out[keys[i]] = cloneWrapTheme(keys[i]);
+    }
+    return out;
+  }
+
+  function emitBouquetEvent(name, detail) {
+    try {
+      document.dispatchEvent(new CustomEvent(name, { detail: detail }));
+    } catch (_) {}
+  }
 
   /* ------------------------------------------------------------------------
      Runtime State
@@ -445,51 +509,112 @@
     return geo;
   }
 
-  function createAssetCache() {
-    return {
+  function createAssetCache(geoTracker, matTracker) {
+    var isolated = (typeof geoTracker !== "function" && typeof matTracker !== "function");
+    var localGeos = isolated ? [] : null;
+    var localMats = isolated ? [] : null;
+    var gTrack = typeof geoTracker === "function"
+      ? geoTracker
+      : function (geo) { return trackResource(localGeos, geo); };
+    var mTrack = typeof matTracker === "function"
+      ? matTracker
+      : function (mat) { return trackResource(localMats, mat); };
+
+    var cache = {
       geos: {
-        roseInner: trackGeo(makeCurvedPetalGeo(0.075, 0.14, 14, -0.02)),
-        roseOuter: trackGeo(makeCurvedPetalGeo(0.115, 0.19, 10, 0.035)),
-        roseCore: trackGeo(new THREE.SphereGeometry(0.045, 8, 8)),
-        tulip: trackGeo(makeCurvedPetalGeo(0.095, 0.24, 13, -0.05)),
-        sunCenter: trackGeo(new THREE.CylinderGeometry(0.125, 0.11, 0.045, 16)),
-        sunPetal: trackGeo(makeCurvedPetalGeo(0.045, 0.19, 3.0, 0.025)),
-        lilyPetal: trackGeo(makeCurvedPetalGeo(0.082, 0.27, 6.5, 0.085)),
-        lilyFilament: trackGeo(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 4)),
-        lavenderBud: trackGeo(new THREE.SphereGeometry(0.034, 6, 5)),
-        daisyCore: trackGeo(new THREE.SphereGeometry(0.068, 10, 8)),
-        daisyPetal: trackGeo(makeCurvedPetalGeo(0.038, 0.15, 2.5, 0.018)),
-        marigoldPuff: trackGeo(new THREE.DodecahedronGeometry(0.058, 0))
+        roseInner: gTrack(makeCurvedPetalGeo(0.075, 0.14, 14, -0.02)),
+        roseOuter: gTrack(makeCurvedPetalGeo(0.115, 0.19, 10, 0.035)),
+        roseCore: gTrack(new THREE.SphereGeometry(0.045, 8, 8)),
+        tulip: gTrack(makeCurvedPetalGeo(0.095, 0.24, 13, -0.05)),
+        sunCenter: gTrack(new THREE.CylinderGeometry(0.125, 0.11, 0.045, 16)),
+        sunPetal: gTrack(makeCurvedPetalGeo(0.045, 0.19, 3.0, 0.025)),
+        lilyPetal: gTrack(makeCurvedPetalGeo(0.082, 0.27, 6.5, 0.085)),
+        lilyFilament: gTrack(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 4)),
+        lavenderBud: gTrack(new THREE.SphereGeometry(0.034, 6, 5)),
+        daisyCore: gTrack(new THREE.SphereGeometry(0.068, 10, 8)),
+        daisyPetal: gTrack(makeCurvedPetalGeo(0.038, 0.15, 2.5, 0.018)),
+        marigoldPuff: gTrack(new THREE.DodecahedronGeometry(0.058, 0))
       },
       mats: {
-        sunCenter: trackMat(new THREE.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.9 })),
-        stamen: trackMat(new THREE.MeshStandardMaterial({ color: 0xf4c254, roughness: 0.4 })),
-        daisyCore: trackMat(new THREE.MeshStandardMaterial({ color: 0xf2b92a, roughness: 0.65 }))
+        sunCenter: mTrack(new THREE.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.9 })),
+        stamen: mTrack(new THREE.MeshStandardMaterial({ color: 0xf4c254, roughness: 0.4 })),
+        daisyCore: mTrack(new THREE.MeshStandardMaterial({ color: 0xf2b92a, roughness: 0.65 }))
       },
-      petalsByColor: {}
+      petalsByColor: {},
+      _trackGeo: gTrack,
+      _trackMat: mTrack,
+      _localGeos: localGeos,
+      _localMats: localMats,
+      _disposed: false,
+      dispose: function () {
+        if (cache._disposed) return;
+        cache._disposed = true;
+        var seen = [];
+        if (cache._localGeos) {
+          for (var gi = 0; gi < cache._localGeos.length; gi++) {
+            disposeUnique(cache._localGeos[gi], seen);
+          }
+          cache._localGeos.length = 0;
+        }
+        if (cache._localMats) {
+          for (var mi = 0; mi < cache._localMats.length; mi++) {
+            disposeUnique(cache._localMats[mi], seen);
+          }
+          cache._localMats.length = 0;
+        }
+        cache.geos = {};
+        cache.mats = {};
+        cache.petalsByColor = {};
+      }
     };
+    return cache;
+  }
+
+  function createFlowerAssetCache() {
+    return createAssetCache(null, null);
+  }
+
+  function disposeFlowerAssetCache(cache) {
+    if (cache && typeof cache.dispose === "function") {
+      cache.dispose();
+    }
   }
 
   function getPetalMaterial(cache, colorHex) {
-    if (!cache.petalsByColor[colorHex]) {
-      cache.petalsByColor[colorHex] = trackMat(new THREE.MeshStandardMaterial({
-        color: colorHex,
+    var normColor = parseColorHex(colorHex, 0xf6b0c8);
+    if (!cache.petalsByColor[normColor]) {
+      var mTrack = typeof cache._trackMat === "function" ? cache._trackMat : trackMat;
+      cache.petalsByColor[normColor] = mTrack(new THREE.MeshStandardMaterial({
+        color: normColor,
         roughness: 0.44,
         metalness: 0.02,
-        emissive: colorHex,
+        emissive: normColor,
         emissiveIntensity: 0.16,
         side: THREE.DoubleSide
       }));
     }
-    return cache.petalsByColor[colorHex];
+    return cache.petalsByColor[normColor];
   }
 
   function buildFlowerHead(species, colorHex, cache) {
-    var head = new THREE.Group();
-    var petalMat = getPetalMaterial(cache, colorHex);
-    var g = cache.geos;
+    var normSpecies = normalizeSpecies(species);
+    var normColor = parseColorHex(colorHex, 0xf6b0c8);
+    var ownCache = null;
+    var activeCache = cache;
+    if (!activeCache || activeCache._disposed || !activeCache.geos || !activeCache.geos.roseInner) {
+      ownCache = createFlowerAssetCache();
+      activeCache = ownCache;
+    }
 
-    if (species === "rose") {
+    var head = new THREE.Group();
+    head.userData.species = normSpecies;
+    head.userData.color = normColor;
+    if (ownCache) head.userData._bouquetAssetCache = ownCache;
+
+    var petalMat = getPetalMaterial(activeCache, normColor);
+    var g = activeCache.geos;
+
+    if (normSpecies === "rose") {
       for (var i = 0; i < 5; i++) {
         var a1 = (i / 5) * Math.PI * 2;
         var m1 = new THREE.Mesh(g.roseInner, petalMat);
@@ -506,7 +631,7 @@
       var core = new THREE.Mesh(g.roseCore, petalMat);
       core.position.y = 0.05;
       head.add(core);
-    } else if (species === "tulip") {
+    } else if (normSpecies === "tulip") {
       for (var t = 0; t < 6; t++) {
         var ta = (t / 6) * Math.PI * 2;
         var tm = new THREE.Mesh(g.tulip, petalMat);
@@ -514,8 +639,8 @@
         tm.rotation.set(-0.28 + (t % 2) * 0.08, ta, 0, "YXZ");
         head.add(tm);
       }
-    } else if (species === "sunflower") {
-      head.add(new THREE.Mesh(g.sunCenter, cache.mats.sunCenter));
+    } else if (normSpecies === "sunflower") {
+      head.add(new THREE.Mesh(g.sunCenter, activeCache.mats.sunCenter));
       for (var sf = 0; sf < 16; sf++) {
         var sa = (sf / 16) * Math.PI * 2;
         var sm = new THREE.Mesh(g.sunPetal, petalMat);
@@ -524,7 +649,7 @@
         head.add(sm);
       }
       head.rotation.x = 0.35;
-    } else if (species === "lily") {
+    } else if (normSpecies === "lily") {
       for (var li = 0; li < 6; li++) {
         var la = (li / 6) * Math.PI * 2;
         var lm = new THREE.Mesh(g.lilyPetal, petalMat);
@@ -533,12 +658,12 @@
       }
       for (var st = 0; st < 5; st++) {
         var sta = (st / 5) * Math.PI * 2;
-        var fil = new THREE.Mesh(g.lilyFilament, cache.mats.stamen);
+        var fil = new THREE.Mesh(g.lilyFilament, activeCache.mats.stamen);
         fil.position.set(Math.sin(sta) * 0.032, 0.08, Math.cos(sta) * 0.032);
         fil.rotation.set(0.28 * Math.cos(sta), 0, -0.28 * Math.sin(sta));
         head.add(fil);
       }
-    } else if (species === "lavender") {
+    } else if (normSpecies === "lavender") {
       for (var lv = 0; lv < 14; lv++) {
         var ly = lv * 0.034;
         var ang = lv * 2.3;
@@ -547,8 +672,8 @@
         bud.scale.set(0.9, 1.35, 0.9);
         head.add(bud);
       }
-    } else if (species === "daisy") {
-      var dCore = new THREE.Mesh(g.daisyCore, cache.mats.daisyCore);
+    } else if (normSpecies === "daisy") {
+      var dCore = new THREE.Mesh(g.daisyCore, activeCache.mats.daisyCore);
       dCore.scale.y = 0.55;
       head.add(dCore);
       for (var d = 0; d < 12; d++) {
@@ -595,7 +720,7 @@
      ------------------------------------------------------------------------ */
   function buildBouquetScene(prog) {
     var theme = WRAP_THEMES[wrapKey] || WRAP_THEMES.ivory;
-    var cache = createAssetCache();
+    var cache = createAssetCache(trackGeo, trackMat);
     bouquetGroup = new THREE.Group();
 
     var stemMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f5f3c, roughness: 0.78 }));
@@ -963,13 +1088,23 @@
     }
   }
 
-  function setWrap(key) {
-    if (!WRAP_THEMES[key]) return;
+  function setWrap(key, opts) {
+    if (!WRAP_THEMES[key]) return false;
+    var changed = wrapKey !== key;
     wrapKey = key;
     wrapButtons.forEach(function (b) {
       b.classList.toggle("is-active", b.dataset.wrap === key);
     });
     applyWrapThemeBg();
+    if (!(opts && opts.silent)) {
+      emitBouquetEvent("bouquet3d:wrapchange", {
+        key: key,
+        theme: cloneWrapTheme(key),
+        changed: changed,
+        source: (opts && opts.source) ? opts.source : "bouquet3d"
+      });
+    }
+    return true;
   }
 
   function bindStageInputs() {
@@ -1363,11 +1498,22 @@
 
   initModule();
 
-  window.Bouquet3D = {
+  var bouquetApi = {
     open: open,
     close: close,
     setWrap: setWrap,
+    getWrap: getWrap,
+    getWrapTheme: getWrapTheme,
+    getWrapThemes: getWrapThemes,
     isOpen: function () { return isOpen; },
+    createFlowerAssetCache: createFlowerAssetCache,
+    buildFlowerHead: buildFlowerHead,
+    disposeFlowerAssetCache: disposeFlowerAssetCache,
+    makeCurvedPetalGeo: makeCurvedPetalGeo,
+    applyWrapRuffle: applyWrapRuffle,
+    normalizeSpecies: normalizeSpecies,
     dispose: dispose
   };
+  window.Bouquet3D = bouquetApi;
+  emitBouquetEvent("bouquet3d:ready", bouquetApi);
 })();
