@@ -67,7 +67,7 @@
         type="button"
         class="audio-btn"
         id="audio-toggle"
-        aria-label="Play ambient music"
+        aria-label="Play song"
         aria-pressed="false"
       >
         <span class="audio-bars" aria-hidden="true">
@@ -102,9 +102,9 @@
           min="0"
           max="100"
           value="38"
-          aria-label="Ambient music volume"
+          aria-label="Music volume"
         />
-        <p class="volume-note" id="volume-note">Ambient piano pad</p>
+        <p class="volume-note" id="volume-note">Our Song</p>
       </div>
     </div>
   </header>
@@ -732,39 +732,87 @@
     <input type="text" name="sent_at" />
   </form>
 
-  <script src="script.js?v=7"></script>
-  <script src="v2.js?v=2"></script>
-  <script src="v3.js?v=5"></script>
+  <script src="script.js?v=9"></script>
+  <script src="v2.js?v=3"></script>
+  <script src="v3.js?v=6"></script>
   <script src="v4.js?v=3"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="gardenTextures.js?v=1"></script>
   <script src="gardenShaders.js?v=1"></script>
-  <script src="gardenAssets.js?v=3"></script>
-  <script src="garden3d.js?v=9"></script>
+  <script src="gardenAssets.js?v=2"></script>
+  <script src="garden3d.js?v=10"></script>
   <script>
     /* Ensure Garden3D scene jumps match #progress-nav [data-go-scene] */
     (function () {
-      if (!window.Garden3D) return;
+      if (!window.Garden3D || window.Garden3D.__sceneManagerPatched) return;
+      window.Garden3D.__sceneManagerPatched = true;
       var origGo = window.Garden3D.goScene;
       window.Garden3D.goScene = function (sceneNum) {
-        if (window.Garden3D.isExploring && window.Garden3D.isExploring()) {
-          window.Garden3D.setExploring(false);
+        var sceneEl = document.getElementById("scene-2");
+        var prevActive = document.querySelector(".scene.is-active");
+        var wasScene2Active = !!(sceneEl && sceneEl.classList.contains("is-active"));
+        function disableExploring() {
+          if (
+            window.Garden3D &&
+            typeof window.Garden3D.isExploring === "function" &&
+            window.Garden3D.isExploring() &&
+            typeof window.Garden3D.setExploring === "function"
+          ) {
+            window.Garden3D.setExploring(false);
+          }
         }
         var sm = window.SceneManager;
-        if (sm && (typeof sm.goTo === "function" || typeof sm.go === "function" || typeof sm.setScene === "function")) {
-          origGo(sceneNum);
-          return;
+        var hasSmMethod = false;
+        var result;
+        if (sm) {
+          if (typeof sm.goToScene === "function") {
+            hasSmMethod = true;
+            result = sm.goToScene(sceneNum);
+          } else if (typeof sm.goTo === "function") {
+            hasSmMethod = true;
+            result = sm.goTo(sceneNum);
+          } else if (typeof sm.go === "function") {
+            hasSmMethod = true;
+            result = sm.go(sceneNum);
+          } else if (typeof sm.setScene === "function") {
+            hasSmMethod = true;
+            result = sm.setScene(sceneNum);
+          }
+        }
+        if (hasSmMethod) {
+          var smNextActive = document.querySelector(".scene.is-active");
+          var smScene2Active = !!(sceneEl && sceneEl.classList.contains("is-active"));
+          var accepted =
+            result === true ||
+            (result === undefined &&
+              ((wasScene2Active && !smScene2Active) ||
+                (!!smNextActive && smNextActive !== prevActive)));
+          if (accepted && (!smScene2Active || Number(sceneNum) !== 2)) {
+            disableExploring();
+          }
+          return accepted;
         }
         var dot = document.querySelector('#progress-nav [data-go-scene="' + sceneNum + '"], [data-go-scene="' + sceneNum + '"]');
         if (dot) {
           dot.click();
-          return;
+          var nextActive = document.querySelector(".scene.is-active");
+          var isScene2NowActive = !!(sceneEl && sceneEl.classList.contains("is-active"));
+          var targetSceneEl = document.getElementById("scene-" + sceneNum);
+          var transitioned =
+            (wasScene2Active && !isScene2NowActive) ||
+            (!!targetSceneEl && targetSceneEl.classList.contains("is-active") && targetSceneEl !== prevActive) ||
+            (!!nextActive && nextActive !== prevActive);
+          if (transitioned && !isScene2NowActive) {
+            disableExploring();
+          }
+          return transitioned;
         }
-        origGo(sceneNum);
+        if (typeof origGo === "function") return origGo(sceneNum);
+        return false;
       };
     })();
   </script>
-  <script src="garden-fix.js?v=3"></script>
+  <script src="garden-fix.js?v=2"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" crossorigin="anonymous"></script>
   <script>
     window.GARDEN_CHARACTER_GLB = "assets/fatema.glb";
@@ -779,11 +827,14 @@
     };
   </script>
   <script src="character3d.js?v=10"></script>
-  <script src="interactions3d.js?v=6"></script>
+  <script src="interactions3d.js?v=8"></script>
   <script src="bouquet3d.js?v=7"></script>
   <script>
   /* স্ক্রিনে ডানে-বামে সোয়াইপ করলে যেন অন্য পেজ/সিনে না যায় (শুধু বাটন ক্লিক কাজ করবে) */
   (function () {
+    if (window.__gardenSwipeLockInit) return;
+    window.__gardenSwipeLockInit = true;
+
     function stopBubble(e) {
       e.stopPropagation();
     }
@@ -798,13 +849,16 @@
     }
 
     document.querySelectorAll("#scene-2, .scene").forEach(function (el) {
+      if (el.dataset.swipeLocked) return;
+      el.dataset.swipeLocked = "1";
       ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(function (evName) {
         el.addEventListener(evName, stopBubble, { passive: true });
       });
     });
 
     var s2 = document.getElementById("scene-2");
-    if (s2) {
+    if (s2 && !s2.dataset.pointerSwipeLocked) {
+      s2.dataset.pointerSwipeLocked = "1";
       ["pointerdown", "pointermove", "pointerup"].forEach(function (evName) {
         s2.addEventListener(evName, function (e) {
           if (!e.target || !e.target.closest || !e.target.closest("button, a, input, select, textarea, .g3d-ui")) {
@@ -816,7 +870,8 @@
 
     lockCanvas();
     var stage = document.getElementById("garden-stage");
-    if (stage) {
+    if (stage && !stage.dataset.swipeObserved) {
+      stage.dataset.swipeObserved = "1";
       new MutationObserver(lockCanvas).observe(stage, { childList: true });
     }
   })();

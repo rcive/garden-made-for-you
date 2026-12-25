@@ -3,6 +3,7 @@
    - Adaptive DPR cap (1.25 mobile / 1.5 desktop)
    - True Auto-Idle Canvas Loop (sleeps at 0% CPU when no active FX)
    - Timer-based ambient edge petals & rare shooting stars
+   - Explicit scene lifecycle, replay & overlay cleanup (zero stale FX/RAF)
    - Zero forced layout reflows, zero :has() recalculation
    ========================================================================== */
 
@@ -10,10 +11,18 @@
   "use strict";
 
   const TOTAL_SCENES = 6;
-  const prefersReducedMotion =
-    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotionQuery =
+    window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const isReducedMotion = () => Boolean(reducedMotionQuery && reducedMotionQuery.matches);
   const isFinePointer =
     window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+  const ACTIVE_3D_OVERLAY_SELECTOR =
+    ".bq3d-modal.is-open, .g3d-note-modal.is-open, .g3d-bq-drawer.is-open, .g3d-loader.is-visible";
+  const OBSERVED_3D_OVERLAY_SELECTOR =
+    ".bq3d-modal, .g3d-note-modal, .g3d-bq-drawer, .g3d-loader";
+  const ALL_OBSERVED_OVERLAY_SELECTOR =
+    ".bq3d-modal, .g3d-note-modal, .g3d-bq-drawer, .g3d-loader, .memory-modal";
 
   const PALETTES = {
     midnight: {
@@ -39,7 +48,14 @@
   let currentMood = document.body.dataset.v2Mood || "midnight";
   let currentScene = 1;
   let sweepTimerId = null;
+  let sweepRaf1 = null;
+  let sweepRaf2 = null;
   let last3DActive = false;
+  let lastModalOpen = false;
+  let fxReady = false;
+  let auraListenersBound = false;
+  let observersBound = false;
+  let tapHooksBound = false;
   let hideAura = () => {};
 
   function is3DOverlayActive() {
@@ -47,7 +63,11 @@
     if (s2 && s2.classList.contains("is-active") && s2.classList.contains("g3d-active")) {
       return true;
     }
-    return !!document.querySelector(".bq3d-modal.is-open");
+    return !!document.querySelector(ACTIVE_3D_OVERLAY_SELECTOR);
+  }
+
+  function isMemoryModalOpen() {
+    return !!document.querySelector(".memory-modal.is-open");
   }
 
   const isLowEndView = () => window.innerWidth <= 640 || !isFinePointer;
@@ -60,6 +80,18 @@
     if (!active) return 1;
     const n = Number(active.getAttribute("data-scene"));
     return n >= 1 && n <= TOTAL_SCENES ? n : 1;
+  }
+
+  function getEventSceneNum(detail, key) {
+    if (!detail || typeof detail !== "object") return NaN;
+    const raw =
+      detail[key] !== undefined && detail[key] !== null
+        ? detail[key]
+        : key === "scene"
+        ? detail.to
+        : undefined;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : NaN;
   }
 
   function createEl(tag, className, html) {
@@ -101,7 +133,7 @@
     document.body.appendChild(sweepEl);
     document.body.appendChild(rail);
 
-    if (isFinePointer && !prefersReducedMotion) {
+    if (isFinePointer && !isReducedMotion()) {
       auraEl = createEl("div", "v4-aura");
       document.body.appendChild(auraEl);
     }
@@ -110,7 +142,8 @@
   }
 
   function initCursorAura() {
-    if (!auraEl) return;
+    if (!auraEl || auraListenersBound) return;
+    auraListenersBound = true;
     let targetX = window.innerWidth * 0.5;
     let targetY = window.innerHeight * 0.45;
     let curX = targetX;
@@ -118,7 +151,20 @@
     let active = false;
     let rafId = null;
 
+    function isAuraBlocked() {
+      return (
+        isReducedMotion() ||
+        document.hidden ||
+        is3DOverlayActive() ||
+        document.body.classList.contains("v4-modal-open")
+      );
+    }
+
     function tick() {
+      if (isAuraBlocked()) {
+        hideAura();
+        return;
+      }
       curX += (targetX - curX) * 0.12;
       curY += (targetY - curY) * 0.12;
       auraEl.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
@@ -132,8 +178,8 @@
 
     hideAura = () => {
       active = false;
-      auraEl.classList.remove("is-active");
-      if (rafId) {
+      if (auraEl) auraEl.classList.remove("is-active");
+      if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
       }
@@ -143,8 +189,8 @@
       "pointermove",
       (e) => {
         if (e.pointerType !== "mouse") return;
-        if (is3DOverlayActive()) {
-          if (active) hideAura();
+        if (isAuraBlocked()) {
+          if (active || rafId !== null) hideAura();
           return;
         }
         targetX = e.clientX;
@@ -153,12 +199,32 @@
           active = true;
           auraEl.classList.add("is-active");
         }
-        if (!rafId) rafId = window.requestAnimationFrame(tick);
+        if (rafId === null) rafId = window.requestAnimationFrame(tick);
       },
       { passive: true }
     );
 
     document.addEventListener("pointerleave", hideAura);
+    window.addEventListener("blur", hideAura);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) hideAura();
+    });
+  }
+
+  function cancelSweep() {
+    if (sweepRaf1 !== null) {
+      window.cancelAnimationFrame(sweepRaf1);
+      sweepRaf1 = null;
+    }
+    if (sweepRaf2 !== null) {
+      window.cancelAnimationFrame(sweepRaf2);
+      sweepRaf2 = null;
+    }
+    if (sweepTimerId !== null) {
+      window.clearTimeout(sweepTimerId);
+      sweepTimerId = null;
+    }
+    if (sweepEl) sweepEl.classList.remove("is-playing");
   }
 
   /* ------------------------------------------------------------------------
@@ -173,6 +239,7 @@
     let resizeTimerId = null;
     let edgeTimerId = null;
     let starTimerId = null;
+    let fxBound = false;
 
     const ripples = [];
     const sparks = [];
@@ -180,10 +247,29 @@
     const edgePetals = [];
     const stars = [];
 
+    function hasActiveFX() {
+      return (
+        ripples.length > 0 ||
+        sparks.length > 0 ||
+        petals.length > 0 ||
+        edgePetals.length > 0 ||
+        stars.length > 0
+      );
+    }
+
+    function stopLoop() {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      lastTs = 0;
+    }
+
     function resize(force) {
       if (!canvas || !ctx) return;
       const nextW = window.innerWidth;
       const nextH = window.innerHeight;
+      if (nextW <= 0 || nextH <= 0) return;
       if (!force && nextW === w && nextH === h) return;
 
       dpr = Math.min(window.devicePixelRatio || 1, isLowEndView() ? 1.25 : 1.5);
@@ -195,21 +281,18 @@
     }
 
     function clearTimers() {
-      if (edgeTimerId) {
+      if (edgeTimerId !== null) {
         window.clearTimeout(edgeTimerId);
         edgeTimerId = null;
       }
-      if (starTimerId) {
+      if (starTimerId !== null) {
         window.clearTimeout(starTimerId);
         starTimerId = null;
       }
     }
 
     function clearCanvasFX() {
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = null;
-      }
+      stopLoop();
       ripples.length = 0;
       sparks.length = 0;
       petals.length = 0;
@@ -218,13 +301,48 @@
       if (ctx) ctx.clearRect(0, 0, w, h);
     }
 
+    function clearPetals() {
+      petals.length = 0;
+      if (!hasActiveFX()) {
+        stopLoop();
+        if (ctx) ctx.clearRect(0, 0, w, h);
+      }
+    }
+
+    function clearSceneMismatchedFX() {
+      if (currentScene === 4 || currentMood === "rain") {
+        stars.length = 0;
+      }
+      if (currentScene !== 2 && currentScene !== 3 && currentScene !== 6) {
+        edgePetals.length = 0;
+      }
+      if (!hasActiveFX()) {
+        stopLoop();
+        if (ctx) ctx.clearRect(0, 0, w, h);
+      }
+    }
+
     function scheduleEdgePetal() {
-      if (edgeTimerId || prefersReducedMotion || document.hidden || is3DOverlayActive()) return;
+      if (
+        edgeTimerId !== null ||
+        isReducedMotion() ||
+        document.hidden ||
+        is3DOverlayActive() ||
+        document.body.classList.contains("v4-modal-open")
+      ) {
+        return;
+      }
       if (currentScene !== 2 && currentScene !== 3 && currentScene !== 6) return;
 
       edgeTimerId = window.setTimeout(() => {
         edgeTimerId = null;
-        if (!document.hidden && !is3DOverlayActive() && (currentScene === 2 || currentScene === 3 || currentScene === 6)) {
+        if (
+          !isReducedMotion() &&
+          !document.hidden &&
+          !is3DOverlayActive() &&
+          !document.body.classList.contains("v4-modal-open") &&
+          (currentScene === 2 || currentScene === 3 || currentScene === 6)
+        ) {
           spawnEdgePetal();
           scheduleEdgePetal();
         }
@@ -232,12 +350,25 @@
     }
 
     function scheduleShootingStar() {
-      if (starTimerId || prefersReducedMotion || document.hidden || is3DOverlayActive()) return;
+      if (
+        starTimerId !== null ||
+        isReducedMotion() ||
+        document.hidden ||
+        is3DOverlayActive()
+      ) {
+        return;
+      }
       if (currentScene === 4 || currentMood === "rain") return;
 
       starTimerId = window.setTimeout(() => {
         starTimerId = null;
-        if (!document.hidden && !is3DOverlayActive() && currentScene !== 4 && currentMood !== "rain") {
+        if (
+          !isReducedMotion() &&
+          !document.hidden &&
+          !is3DOverlayActive() &&
+          currentScene !== 4 &&
+          currentMood !== "rain"
+        ) {
           spawnShootingStar();
           scheduleShootingStar();
         }
@@ -247,12 +378,18 @@
     function syncAmbientTimers() {
       clearTimers();
       if (is3DOverlayActive()) {
+        cancelSweep();
         clearCanvasFX();
         if (canvas) canvas.style.visibility = "hidden";
         hideAura();
         return;
       }
       if (canvas) canvas.style.visibility = "";
+      if (document.hidden || isReducedMotion()) {
+        stopLoop();
+        return;
+      }
+      clearSceneMismatchedFX();
       scheduleEdgePetal();
       scheduleShootingStar();
     }
@@ -272,13 +409,15 @@
     }
 
     function start() {
-      if (prefersReducedMotion || !ctx || rafId || document.hidden || is3DOverlayActive()) return;
+      if (isReducedMotion() || !ctx || rafId !== null || document.hidden || is3DOverlayActive()) {
+        return;
+      }
       lastTs = 0;
       rafId = window.requestAnimationFrame(step);
     }
 
     function spawnTapBurst(x, y, count, goldBoost) {
-      if (prefersReducedMotion || !ctx || is3DOverlayActive()) return;
+      if (isReducedMotion() || !ctx || is3DOverlayActive()) return;
       const pal = palette();
       const isRain = currentMood === "rain";
       const low = isLowEndView();
@@ -333,7 +472,7 @@
     }
 
     function spawnSceneSweepBurst() {
-      if (prefersReducedMotion || !ctx || is3DOverlayActive()) return;
+      if (isReducedMotion() || !ctx || is3DOverlayActive()) return;
       const pal = palette();
       const low = isLowEndView();
       const n = low ? 10 : 16;
@@ -359,7 +498,7 @@
     }
 
     function spawnShowerPetals() {
-      if (prefersReducedMotion || !ctx || is3DOverlayActive()) return;
+      if (isReducedMotion() || !ctx || is3DOverlayActive()) return;
       const pal = palette();
       const low = isLowEndView();
       const total = low ? 34 : Math.min(58, Math.max(40, Math.floor(w / 22)));
@@ -386,7 +525,7 @@
 
     function spawnEdgePetal() {
       const cap = isLowEndView() ? 4 : 6;
-      if (edgePetals.length >= cap || prefersReducedMotion || is3DOverlayActive()) return;
+      if (edgePetals.length >= cap || isReducedMotion() || is3DOverlayActive()) return;
       if (document.body.classList.contains("v4-modal-open")) return;
       const pal = palette();
       const leftSide = Math.random() < 0.5;
@@ -408,7 +547,7 @@
     }
 
     function spawnShootingStar() {
-      if (stars.length >= (isLowEndView() ? 1 : 2) || prefersReducedMotion || is3DOverlayActive()) return;
+      if (stars.length >= (isLowEndView() ? 1 : 2) || isReducedMotion() || is3DOverlayActive()) return;
       if (currentScene === 4 || currentMood === "rain") return;
       const startX = rand(w * 0.2, w * 0.92);
       const startY = rand(h * 0.04, h * 0.32);
@@ -428,8 +567,9 @@
     }
 
     function step(ts) {
-      if (document.hidden || is3DOverlayActive()) {
-        rafId = null;
+      if (isReducedMotion() || document.hidden || is3DOverlayActive()) {
+        stopLoop();
+        if (is3DOverlayActive() && ctx) ctx.clearRect(0, 0, w, h);
         return;
       }
 
@@ -538,15 +678,8 @@
         if (p.y > h + 32) petals.splice(i, 1);
       }
 
-      const hasWork =
-        ripples.length > 0 ||
-        sparks.length > 0 ||
-        petals.length > 0 ||
-        edgePetals.length > 0 ||
-        stars.length > 0;
-
-      if (!hasWork) {
-        rafId = null;
+      if (!hasActiveFX()) {
+        stopLoop();
         return;
       }
 
@@ -555,35 +688,36 @@
 
     function init() {
       resize(true);
-      window.addEventListener(
-        "resize",
-        () => {
-          if (resizeTimerId) window.clearTimeout(resizeTimerId);
-          resizeTimerId = window.setTimeout(() => resize(false), 140);
-        },
-        { passive: true }
-      );
+      fxReady = true;
+      if (!fxBound) {
+        fxBound = true;
+        window.addEventListener(
+          "resize",
+          () => {
+            if (resizeTimerId !== null) window.clearTimeout(resizeTimerId);
+            resizeTimerId = window.setTimeout(() => {
+              resizeTimerId = null;
+              resize(false);
+            }, 140);
+          },
+          { passive: true }
+        );
 
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) {
-          clearTimers();
-          if (rafId) {
-            window.cancelAnimationFrame(rafId);
-            rafId = null;
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) {
+            clearTimers();
+            cancelSweep();
+            hideAura();
+            stopLoop();
+          } else {
+            resize(false);
+            syncAmbientTimers();
+            if (hasActiveFX()) {
+              start();
+            }
           }
-        } else {
-          syncAmbientTimers();
-          if (
-            ripples.length ||
-            sparks.length ||
-            petals.length ||
-            edgePetals.length ||
-            stars.length
-          ) {
-            start();
-          }
-        }
-      });
+        });
+      }
 
       syncAmbientTimers();
     }
@@ -591,6 +725,9 @@
     return {
       init,
       syncAmbientTimers,
+      clearCanvasFX,
+      clearPetals,
+      clearSceneMismatchedFX,
       spawnTapBurst,
       spawnSceneSweepBurst,
       spawnShowerPetals
@@ -599,20 +736,21 @@
 
   function updateProgress(sceneNum) {
     if (!progressFill) return;
-    const pct = (Math.max(1, Math.min(TOTAL_SCENES, sceneNum)) / TOTAL_SCENES) * 100;
+    const raw = Number(sceneNum);
+    const safe = Number.isFinite(raw) ? raw : 1;
+    const pct = (Math.max(1, Math.min(TOTAL_SCENES, safe)) / TOTAL_SCENES) * 100;
     progressFill.style.width = `${pct.toFixed(2)}%`;
   }
 
   function playSweep() {
-    if (!sweepEl || prefersReducedMotion) return;
-    if (sweepTimerId) {
-      window.clearTimeout(sweepTimerId);
-      sweepTimerId = null;
-    }
-    sweepEl.classList.remove("is-playing");
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        if (!sweepEl) return;
+    cancelSweep();
+    if (!sweepEl || isReducedMotion() || document.hidden || is3DOverlayActive()) return;
+    sweepRaf1 = window.requestAnimationFrame(() => {
+      sweepRaf1 = null;
+      if (!sweepEl || isReducedMotion() || document.hidden || is3DOverlayActive()) return;
+      sweepRaf2 = window.requestAnimationFrame(() => {
+        sweepRaf2 = null;
+        if (!sweepEl || isReducedMotion() || document.hidden || is3DOverlayActive()) return;
         sweepEl.classList.add("is-playing");
         sweepTimerId = window.setTimeout(() => {
           if (sweepEl) sweepEl.classList.remove("is-playing");
@@ -623,43 +761,64 @@
   }
 
   function syncModalState() {
-    const open = !!document.querySelector(".memory-modal.is-open");
+    const open = isMemoryModalOpen();
+    const changed = open !== lastModalOpen || document.body.classList.contains("v4-modal-open") !== open;
+    lastModalOpen = open;
     document.body.classList.toggle("v4-modal-open", open);
+    if (open) {
+      hideAura();
+    }
+    if (fxReady && changed) {
+      FX.syncAmbientTimers();
+    }
+  }
+
+  function sync3DState() {
+    const next3D = is3DOverlayActive();
+    if (next3D === last3DActive) return;
+    last3DActive = next3D;
+    if (fxReady) FX.syncAmbientTimers();
+  }
+
+  function handleSceneTransition(nextNum, opts) {
+    const isReplay = Boolean(opts && opts.isReplay);
+    const initial = Boolean(opts && opts.initial);
+    const next3D = is3DOverlayActive();
+
+    if (nextNum === currentScene && !isReplay && !initial) {
+      if (next3D !== last3DActive) {
+        last3DActive = next3D;
+        if (fxReady) FX.syncAmbientTimers();
+      }
+      return;
+    }
+
+    currentScene = nextNum;
+    last3DActive = next3D;
+    updateProgress(currentScene);
+    syncModalState();
+    if (fxReady) FX.syncAmbientTimers();
+
+    if (!initial && !next3D && !isReducedMotion() && !document.hidden) {
+      playSweep();
+      FX.spawnSceneSweepBurst();
+    }
   }
 
   function initObservers() {
+    if (observersBound) return;
+    observersBound = true;
+
     currentScene = getActiveSceneNum();
     last3DActive = is3DOverlayActive();
+    lastModalOpen = isMemoryModalOpen();
+    document.body.classList.toggle("v4-modal-open", lastModalOpen);
     updateProgress(currentScene);
-
-    const sync3DState = () => {
-      const next3D = is3DOverlayActive();
-      if (next3D === last3DActive) return;
-      last3DActive = next3D;
-      FX.syncAmbientTimers();
-    };
 
     const scenes = document.querySelectorAll("section.scene[data-scene]");
     if (scenes.length) {
       const sceneObs = new MutationObserver(() => {
-        const next = getActiveSceneNum();
-        const next3D = is3DOverlayActive();
-        if (next === currentScene) {
-          if (next3D !== last3DActive) {
-            last3DActive = next3D;
-            FX.syncAmbientTimers();
-          }
-          return;
-        }
-        currentScene = next;
-        last3DActive = next3D;
-        updateProgress(currentScene);
-        syncModalState();
-        FX.syncAmbientTimers();
-        if (!next3D) {
-          playSweep();
-          FX.spawnSceneSweepBurst();
-        }
+        handleSceneTransition(getActiveSceneNum(), { isReplay: false, initial: false });
       });
 
       scenes.forEach((s) => {
@@ -667,75 +826,145 @@
       });
     }
 
-    const attachModalObs = (el) => {
-      if (!el || el.dataset.v4OverlayObserved) return;
+    const attachOverlayObs = (el) => {
+      if (!el || !el.dataset || el.dataset.v4OverlayObserved) return;
       el.dataset.v4OverlayObserved = "1";
-      const modalObs = new MutationObserver(sync3DState);
+      const isMemModal = el.classList && el.classList.contains("memory-modal");
+      const modalObs = new MutationObserver(isMemModal ? syncModalState : sync3DState);
       modalObs.observe(el, { attributes: true, attributeFilter: ["class"] });
     };
-    attachModalObs(document.querySelector(".bq3d-modal"));
-    const bodyObs = new MutationObserver((mutations) => {
+
+    const inspectAddedNodes = (mutations) => {
+      let saw3D = false;
+      let sawMem = false;
       for (let i = 0; i < mutations.length; i++) {
         const added = mutations[i].addedNodes;
         for (let j = 0; j < added.length; j++) {
           const node = added[j];
-          if (node.nodeType === 1 && node.classList && node.classList.contains("bq3d-modal")) {
-            attachModalObs(node);
-            sync3DState();
+          if (!node || node.nodeType !== 1) continue;
+          if (node.matches && node.matches(ALL_OBSERVED_OVERLAY_SELECTOR)) {
+            attachOverlayObs(node);
+            if (node.matches(".memory-modal")) sawMem = true;
+            else if (node.matches(OBSERVED_3D_OVERLAY_SELECTOR)) saw3D = true;
+          }
+          if (node.querySelectorAll) {
+            const nested = node.querySelectorAll(ALL_OBSERVED_OVERLAY_SELECTOR);
+            for (let k = 0; k < nested.length; k++) {
+              const child = nested[k];
+              attachOverlayObs(child);
+              if (child.matches(".memory-modal")) sawMem = true;
+              else if (child.matches(OBSERVED_3D_OVERLAY_SELECTOR)) saw3D = true;
+            }
           }
         }
       }
-    });
+      if (sawMem) syncModalState();
+      if (saw3D) sync3DState();
+    };
+
+    document.querySelectorAll(ALL_OBSERVED_OVERLAY_SELECTOR).forEach(attachOverlayObs);
+
+    const bodyObs = new MutationObserver(inspectAddedNodes);
     bodyObs.observe(document.body, { childList: true });
+
+    const scene2 = document.getElementById("scene-2");
+    if (scene2) {
+      const stageObs = new MutationObserver(inspectAddedNodes);
+      stageObs.observe(scene2, { childList: true });
+    }
 
     const moodObs = new MutationObserver(() => {
       currentMood = document.body.dataset.v2Mood || "midnight";
-      FX.syncAmbientTimers();
+      if (fxReady) FX.syncAmbientTimers();
     });
     moodObs.observe(document.body, { attributes: true, attributeFilter: ["data-v2-mood"] });
+
+    document.addEventListener("scene:exit", (e) => {
+      const detail = (e && e.detail) || {};
+      const leavingScene = getEventSceneNum(detail, "scene");
+      const fromScene = getEventSceneNum(detail, "from");
+      hideAura();
+      if (leavingScene === 6 || fromScene === 6) {
+        FX.clearPetals();
+      }
+      if (detail.isReplay) {
+        cancelSweep();
+        FX.clearCanvasFX();
+      }
+    });
+
+    document.addEventListener("scene:replay", () => {
+      cancelSweep();
+      hideAura();
+      FX.clearCanvasFX();
+      syncModalState();
+      last3DActive = is3DOverlayActive();
+      if (fxReady) FX.syncAmbientTimers();
+    });
+
+    document.addEventListener("scene:enter", (e) => {
+      const detail = (e && e.detail) || {};
+      const next = getEventSceneNum(detail, "scene");
+      if (!(next >= 1 && next <= TOTAL_SCENES)) return;
+      handleSceneTransition(next, {
+        isReplay: Boolean(detail.isReplay),
+        initial: Boolean(detail.initial)
+      });
+    });
+
+    document.addEventListener("scene:transitionend", () => {
+      const next = getActiveSceneNum();
+      if (next !== currentScene) {
+        currentScene = next;
+        updateProgress(currentScene);
+      }
+      syncModalState();
+      last3DActive = is3DOverlayActive();
+      if (fxReady) FX.syncAmbientTimers();
+    });
   }
 
   function initTapHooks() {
-    if (!prefersReducedMotion) {
-      document.addEventListener(
-        "pointerdown",
-        (e) => {
-          if (is3DOverlayActive()) return;
-          const target = e.target;
-          if (target && target.closest("input, textarea, select, #g3d-canvas, .g3d-ui, .g3d-note-modal, .g3d-bq-drawer, .bq3d-modal")) return;
-          const isWax = target && target.closest("#wax-seal-btn");
-          const isHeroBtn = target && target.closest("#btn-enter, .btn-primary, .finale-wish-btn");
-          if (isWax) {
-            FX.spawnTapBurst(e.clientX, e.clientY, 20, true);
-          } else if (isHeroBtn) {
-            FX.spawnTapBurst(e.clientX, e.clientY, 12, true);
-          } else {
-            FX.spawnTapBurst(e.clientX, e.clientY, 5, false);
-          }
-        },
-        { passive: true }
-      );
-    }
+    if (tapHooksBound) return;
+    tapHooksBound = true;
 
     document.addEventListener(
-      "click",
-      () => {
-        if (currentScene === 5) window.setTimeout(syncModalState, 60);
-      },
-      { passive: true }
-    );
-
-    document.addEventListener(
-      "keydown",
+      "pointerdown",
       (e) => {
-        if (e.key === "Escape" && currentScene === 5) window.setTimeout(syncModalState, 60);
+        if (isReducedMotion() || is3DOverlayActive()) return;
+        const target = e.target;
+        if (
+          target &&
+          target.closest(
+            "input, textarea, select, #g3d-canvas, .g3d-ui, .g3d-note-modal, .g3d-bq-drawer, .g3d-loader, .bq3d-modal"
+          )
+        ) {
+          return;
+        }
+        const isWax = target && target.closest("#wax-seal-btn");
+        const isHeroBtn = target && target.closest("#btn-enter, .btn-primary, .finale-wish-btn");
+        if (isWax) {
+          FX.spawnTapBurst(e.clientX, e.clientY, 20, true);
+        } else if (isHeroBtn) {
+          FX.spawnTapBurst(e.clientX, e.clientY, 12, true);
+        } else {
+          FX.spawnTapBurst(e.clientX, e.clientY, 5, false);
+        }
       },
       { passive: true }
     );
 
     const bloomBtn = document.getElementById("btn-finale-bloom");
     if (bloomBtn) {
-      bloomBtn.addEventListener("click", () => FX.spawnShowerPetals(), { passive: true });
+      bloomBtn.addEventListener(
+        "click",
+        () => {
+          if (!isReducedMotion() && !is3DOverlayActive()) {
+            FX.spawnShowerPetals();
+          }
+        },
+        { passive: true }
+      );
     }
   }
 

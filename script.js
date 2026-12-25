@@ -19,7 +19,7 @@
     sender: "Rifat",
     totalScenes: 6,
     transitionMs: 420,
-    defaultVolume: 0.45,
+    defaultVolume: 0.38,
     songSrc: "song.mp3",
     songStartAt: 0, // seconds — e.g. 42 to start right at the chorus
     songLoop: true
@@ -180,6 +180,7 @@
     let bursts = [];
     let lastTime = 0;
     let rafId = 0;
+    let initialized = false;
 
     function is3DOverlayActive() {
       const s2 = document.getElementById("scene-2");
@@ -424,6 +425,8 @@
     }
 
     function init() {
+      if (initialized) return;
+      initialized = true;
       resize();
       window.addEventListener("resize", resize, { passive: true });
       if (prefersReducedMotion) {
@@ -475,7 +478,7 @@
   })();
 
   /* ==========================================================================
-     2. AMBIENT AUDIO ENGINE (Web Audio API — Zero External Audio Files)
+     2. AUDIO ENGINE (Primary song.mp3 + Web Audio API Ambient Pad Fallback)
      ========================================================================== */
 
   const AudioEngine = (() => {
@@ -486,18 +489,39 @@
     const volPopover = $("#volume-popover");
     const volSlider = $("#volume-slider");
     const volValue = $("#volume-value");
+    const volNote = $("#volume-note");
+
+    const MAX_CHIME_VOICES = 8;
+    const CHIME_MIN_INTERVAL_MS = 65;
+    const CHIME_SAME_FREQ_MS = 110;
 
     let audioCtx = null;
     let masterGain = null;
     let songEl = null;
+    let songHandlers = null;
     let fadeTimer = null;
     let chordTimer = null;
     let chordIndex = 0;
     let isPlaying = false;
+    let userWantsPlay = false;
+    let pausedByVisibility = false;
     let usingFallback = false;
     let songFailed = false;
     let hasSeeked = false;
+    let initialized = false;
+    let disposed = false;
+    let startInFlight = false;
+    let internalSongOp = false;
+    let playGen = 0;
+    let fadeGen = 0;
     let volume = CONFIG.defaultVolume;
+    let isMuted = false;
+    let lastNonZeroVolume = CONFIG.defaultVolume > 0 ? CONFIG.defaultVolume : 0.38;
+    let activePadNodes = [];
+    let activeChimeNodes = [];
+    let lastChimeAt = 0;
+    let lastChimeFreq = 0;
+    let lastChimeFreqAt = 0;
 
     const CHORDS = [
       [174.61, 220.0, 261.63, 329.63],
@@ -506,22 +530,114 @@
       [130.81, 196.0, 220.0, 261.63]
     ];
 
+    function nowMs() {
+      return (typeof performance !== "undefined" && typeof performance.now === "function")
+        ? performance.now()
+        : Date.now();
+    }
+
+    function getEffectiveVolume() {
+      return (isMuted || volume <= 0) ? 0 : volume;
+    }
+
+    function targetGainValue() {
+      const eff = getEffectiveVolume();
+      return eff <= 0 ? 0 : Math.max(0.0001, eff * 0.65);
+    }
+
+    function emitAudioState() {
+      try {
+        document.dispatchEvent(
+          new CustomEvent("garden:audio-state", {
+            detail: {
+              isPlaying,
+              usingFallback,
+              songFailed,
+              volume,
+              effectiveVolume: getEffectiveVolume(),
+              isMuted: isMuted || volume <= 0,
+              userWantsPlay,
+              pausedByVisibility
+            }
+          })
+        );
+      } catch (_) {}
+    }
+
+    function stopNodeEntry(entry) {
+      if (!entry) return;
+      if (entry.osc) {
+        try { entry.osc.onended = null; } catch (_) {}
+        try { entry.osc.stop(); } catch (_) {}
+        try { entry.osc.disconnect(); } catch (_) {}
+      }
+      if (entry.gain) {
+        try { entry.gain.disconnect(); } catch (_) {}
+      }
+      if (entry.filter) {
+        try { entry.filter.disconnect(); } catch (_) {}
+      }
+    }
+
+    function stopPadNodes() {
+      while (activePadNodes.length > 0) {
+        stopNodeEntry(activePadNodes.pop());
+      }
+    }
+
+    function stopChimeNodes() {
+      while (activeChimeNodes.length > 0) {
+        stopNodeEntry(activeChimeNodes.pop());
+      }
+    }
+
     function ensureContext() {
+      if (disposed) return false;
+      if (audioCtx && audioCtx.state === "closed") {
+        audioCtx = null;
+        masterGain = null;
+      }
       if (audioCtx) return true;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
-      audioCtx = new AC();
-      masterGain = audioCtx.createGain();
-      masterGain.gain.value = Math.max(0.0001, volume * 0.65);
-      masterGain.connect(audioCtx.destination);
-      return true;
+      try {
+        audioCtx = new AC();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = targetGainValue();
+        masterGain.connect(audioCtx.destination);
+        return true;
+      } catch (_) {
+        audioCtx = null;
+        masterGain = null;
+        return false;
+      }
     }
 
     function clearFade() {
+      fadeGen += 1;
       if (fadeTimer) {
         window.clearInterval(fadeTimer);
         fadeTimer = null;
       }
+    }
+
+    function setSongVolumeSafe(val) {
+      if (!songEl) return;
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(val) ? val : 0));
+      try {
+        songEl.volume = clamped;
+        songEl.muted = clamped <= 0;
+      } catch (_) {}
+    }
+
+    function pauseSongElementSafe(resetVol) {
+      if (!songEl) return;
+      internalSongOp = true;
+      try {
+        if (resetVol) setSongVolumeSafe(0);
+        if (!songEl.paused) songEl.pause();
+      } catch (_) {}
+      internalSongOp = false;
     }
 
     function fadeSongTo(target, durationMs, onDone) {
@@ -530,24 +646,69 @@
         return;
       }
       clearFade();
-      const startVol = songEl.volume;
-      const clampedTarget = Math.max(0, Math.min(1, target));
+      const myFadeGen = fadeGen;
+      const myPlayGen = playGen;
+      const startVol = Number.isFinite(songEl.volume) ? songEl.volume : 0;
+      const clampedTarget = Math.max(0, Math.min(1, Number.isFinite(target) ? target : 0));
+
+      if (clampedTarget > 0) {
+        try { songEl.muted = false; } catch (_) {}
+      }
+
+      if (!durationMs || durationMs <= 0 || Math.abs(clampedTarget - startVol) < 0.004) {
+        setSongVolumeSafe(clampedTarget);
+        if (onDone && myFadeGen === fadeGen && myPlayGen === playGen) onDone();
+        return;
+      }
+
       const steps = Math.max(1, Math.round(durationMs / 35));
       let step = 0;
 
       fadeTimer = window.setInterval(() => {
+        if (myFadeGen !== fadeGen || myPlayGen !== playGen || !songEl || disposed) {
+          if (fadeTimer) {
+            window.clearInterval(fadeTimer);
+            fadeTimer = null;
+          }
+          return;
+        }
         step += 1;
         const ratio = step / steps;
-        songEl.volume = Math.max(0, Math.min(1, startVol + (clampedTarget - startVol) * ratio));
+        const nextVol = Math.max(0, Math.min(1, startVol + (clampedTarget - startVol) * ratio));
+        try {
+          songEl.volume = nextVol;
+          songEl.muted = nextVol <= 0 && clampedTarget <= 0;
+        } catch (_) {}
         if (step >= steps) {
-          clearFade();
-          if (onDone) onDone();
+          window.clearInterval(fadeTimer);
+          fadeTimer = null;
+          setSongVolumeSafe(clampedTarget);
+          if (onDone && myFadeGen === fadeGen && myPlayGen === playGen) onDone();
         }
       }, 35);
     }
 
+    function seekIfNeeded() {
+      if (hasSeeked || !songEl || !(CONFIG.songStartAt > 0)) return;
+      if (!Number.isFinite(songEl.duration) || songEl.duration <= 1) return;
+      try {
+        songEl.currentTime = Math.min(CONFIG.songStartAt, Math.max(0, songEl.duration - 1));
+        hasSeeked = true;
+      } catch (_) {}
+    }
+
+    function unbindSongHandlers() {
+      if (!songEl || !songHandlers) return;
+      songEl.removeEventListener("loadedmetadata", songHandlers.loadedmetadata);
+      songEl.removeEventListener("error", songHandlers.error);
+      songEl.removeEventListener("ended", songHandlers.ended);
+      songEl.removeEventListener("pause", songHandlers.pause);
+      songEl.removeEventListener("play", songHandlers.play);
+      songHandlers = null;
+    }
+
     function initSong() {
-      if (!CONFIG.songSrc || songEl) return;
+      if (!CONFIG.songSrc || songEl || disposed) return;
       songEl = document.createElement("audio");
       window.__gardenSong = songEl;
       songEl.src = CONFIG.songSrc;
@@ -555,39 +716,97 @@
       songEl.preload = "none";
       songEl.playsInline = true;
       songEl.setAttribute("playsinline", "");
-      songEl.volume = 0;
+      setSongVolumeSafe(0);
 
-      songEl.addEventListener(
-        "loadedmetadata",
-        () => {
-          if (!hasSeeked && CONFIG.songStartAt > 0) {
-            try {
-              songEl.currentTime = Math.min(CONFIG.songStartAt, Math.max(0, songEl.duration - 1));
-              hasSeeked = true;
-            } catch (_) {}
+      songHandlers = {
+        loadedmetadata: () => {
+          seekIfNeeded();
+        },
+        error: () => {
+          if (disposed) return;
+          songFailed = true;
+          startInFlight = false;
+          clearFade();
+          if (isPlaying && !usingFallback) {
+            startSynthFallback();
+          } else {
+            syncUI();
           }
         },
-        { once: true }
-      );
-
-      songEl.addEventListener("error", () => {
-        songFailed = true;
-        clearFade();
-        if (isPlaying && !usingFallback) {
-          startSynthFallback();
-        }
-      });
-
-      songEl.addEventListener("ended", () => {
-        if (!CONFIG.songLoop) {
+        ended: () => {
+          if (disposed) return;
+          if (!CONFIG.songLoop) {
+            playGen += 1;
+            startInFlight = false;
+            clearFade();
+            isPlaying = false;
+            userWantsPlay = false;
+            pausedByVisibility = false;
+            syncUI();
+          }
+        },
+        pause: () => {
+          if (
+            disposed ||
+            internalSongOp ||
+            usingFallback ||
+            startInFlight ||
+            !isPlaying ||
+            document.hidden ||
+            !songEl ||
+            songEl.ended ||
+            songEl.error
+          ) {
+            return;
+          }
+          playGen += 1;
+          clearFade();
           isPlaying = false;
+          userWantsPlay = false;
+          pausedByVisibility = false;
+          syncUI();
+        },
+        play: () => {
+          if (
+            disposed ||
+            internalSongOp ||
+            usingFallback ||
+            isPlaying ||
+            songFailed ||
+            document.hidden
+          ) {
+            return;
+          }
+          isPlaying = true;
+          userWantsPlay = true;
+          pausedByVisibility = false;
+          const eff = getEffectiveVolume();
+          if (songEl && songEl.volume === 0 && eff > 0) {
+            setSongVolumeSafe(eff);
+          }
           syncUI();
         }
-      });
+      };
+
+      songEl.addEventListener("loadedmetadata", songHandlers.loadedmetadata);
+      songEl.addEventListener("error", songHandlers.error);
+      songEl.addEventListener("ended", songHandlers.ended);
+      songEl.addEventListener("pause", songHandlers.pause);
+      songEl.addEventListener("play", songHandlers.play);
     }
 
     function playPadChord() {
-      if (!audioCtx || !masterGain || !isPlaying || !usingFallback) return;
+      if (
+        disposed ||
+        document.hidden ||
+        !audioCtx ||
+        audioCtx.state !== "running" ||
+        !masterGain ||
+        !isPlaying ||
+        !usingFallback
+      ) {
+        return;
+      }
       const now = audioCtx.currentTime;
       const notes = CHORDS[chordIndex % CHORDS.length];
       chordIndex += 1;
@@ -598,9 +817,11 @@
       filter.Q.value = 0.7;
       filter.connect(masterGain);
 
+      let remaining = notes.length;
       notes.forEach((freq, i) => {
         const osc = audioCtx.createOscillator();
         const env = audioCtx.createGain();
+        const rec = { osc, gain: env, filter };
         osc.type = i === 0 ? "sine" : "triangle";
         osc.frequency.setValueAtTime(freq, now);
         osc.detune.setValueAtTime((i - 1.5) * 3.5, now);
@@ -612,123 +833,342 @@
 
         osc.connect(env);
         env.connect(filter);
+        activePadNodes.push(rec);
+
+        osc.onended = () => {
+          osc.onended = null;
+          const idx = activePadNodes.indexOf(rec);
+          if (idx !== -1) activePadNodes.splice(idx, 1);
+          try { osc.disconnect(); } catch (_) {}
+          try { env.disconnect(); } catch (_) {}
+          remaining -= 1;
+          if (remaining <= 0) {
+            try { filter.disconnect(); } catch (_) {}
+          }
+        };
+
         osc.start(now + i * 0.08);
         osc.stop(now + 5.9);
       });
     }
 
     function startSynthFallback() {
+      if (disposed || !isPlaying || document.hidden) return;
+      if (usingFallback && chordTimer) return;
       usingFallback = true;
-      if (!ensureContext()) return;
-      masterGain.gain.setTargetAtTime(Math.max(0.0001, volume * 0.65), audioCtx.currentTime, 0.35);
+      clearFade();
+      pauseSongElementSafe(true);
+      if (!ensureContext()) {
+        syncUI();
+        return;
+      }
+      if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+        try {
+          const rp = audioCtx.resume();
+          if (rp && typeof rp.catch === "function") rp.catch(() => {});
+        } catch (_) {}
+      }
+      masterGain.gain.setTargetAtTime(targetGainValue(), audioCtx.currentTime, 0.35);
+      syncUI();
       playPadChord();
       window.clearInterval(chordTimer);
       chordTimer = window.setInterval(playPadChord, 4400);
     }
 
     function playChime(freq = 659.25) {
-      if (!isPlaying || !audioCtx || !masterGain) return;
+      if (
+        disposed ||
+        document.hidden ||
+        !isPlaying ||
+        getEffectiveVolume() <= 0 ||
+        !audioCtx ||
+        audioCtx.state !== "running" ||
+        !masterGain
+      ) {
+        return;
+      }
+      const safeFreq = Number.isFinite(Number(freq)) && Number(freq) > 0 ? Number(freq) : 659.25;
+      const t = nowMs();
+      if (t - lastChimeAt < CHIME_MIN_INTERVAL_MS) return;
+      if (Math.abs(safeFreq - lastChimeFreq) < 0.5 && t - lastChimeFreqAt < CHIME_SAME_FREQ_MS) {
+        return;
+      }
+      lastChimeAt = t;
+      lastChimeFreq = safeFreq;
+      lastChimeFreqAt = t;
+
+      while (activeChimeNodes.length >= MAX_CHIME_VOICES) {
+        stopNodeEntry(activeChimeNodes.shift());
+      }
+
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
       const env = audioCtx.createGain();
+      const rec = { osc, gain: env, filter: null };
       osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.setValueAtTime(safeFreq, now);
       const peak = usingFallback ? 0.095 : 0.05;
       env.gain.setValueAtTime(0.0001, now);
       env.gain.exponentialRampToValueAtTime(peak, now + 0.025);
       env.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
       osc.connect(env);
       env.connect(masterGain);
+      activeChimeNodes.push(rec);
+
+      osc.onended = () => {
+        osc.onended = null;
+        const idx = activeChimeNodes.indexOf(rec);
+        if (idx !== -1) activeChimeNodes.splice(idx, 1);
+        try { osc.disconnect(); } catch (_) {}
+        try { env.disconnect(); } catch (_) {}
+      };
+
       osc.start(now);
       osc.stop(now + 1.2);
     }
 
     function syncUI() {
-      if (controlEl) controlEl.classList.toggle("is-playing", isPlaying);
+      const effMuted = isMuted || volume <= 0;
+      if (controlEl) {
+        controlEl.classList.toggle("is-playing", isPlaying);
+        controlEl.classList.toggle("is-muted", effMuted);
+      }
       if (toggleBtn) {
         toggleBtn.setAttribute("aria-pressed", String(isPlaying));
         toggleBtn.setAttribute("aria-label", isPlaying ? "Pause song" : "Play song");
       }
-      if (stateText) stateText.textContent = isPlaying ? "ON" : "Sound";
+      if (stateText) {
+        stateText.textContent = isPlaying ? (effMuted ? "Muted" : "ON") : "Sound";
+      }
+      if (volNote) {
+        volNote.textContent = (songFailed || usingFallback) ? "Ambient piano pad" : "Our Song";
+      }
+      emitAudioState();
     }
 
     function setVolume(val) {
-      volume = Math.max(0, Math.min(1, val));
+      const num = Number(val);
+      volume = Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : CONFIG.defaultVolume;
+      if (volume > 0) {
+        lastNonZeroVolume = volume;
+        isMuted = false;
+      } else {
+        isMuted = true;
+      }
       const pct = Math.round(volume * 100);
       if (volSlider) {
         volSlider.value = String(pct);
         volSlider.style.setProperty("--vol-pct", pct + "%");
       }
       if (volValue) volValue.textContent = pct + "%";
-      if (songEl && isPlaying && !usingFallback) {
-        clearFade();
-        songEl.volume = volume;
+      if (songEl && !usingFallback) {
+        if (isPlaying && !startInFlight) {
+          clearFade();
+          setSongVolumeSafe(volume);
+        } else {
+          try { songEl.muted = volume <= 0; } catch (_) {}
+        }
       }
       if (audioCtx && masterGain && isPlaying) {
-        masterGain.gain.setTargetAtTime(Math.max(0.0001, volume * 0.65), audioCtx.currentTime, 0.08);
+        masterGain.gain.setTargetAtTime(targetGainValue(), audioCtx.currentTime, 0.08);
       }
+      syncUI();
+    }
+
+    function setMuted(nextMuted) {
+      const shouldMute = Boolean(nextMuted);
+      if (shouldMute) {
+        isMuted = true;
+        if (songEl && !usingFallback) {
+          if (isPlaying && !startInFlight) {
+            clearFade();
+            setSongVolumeSafe(0);
+          } else {
+            try { songEl.muted = true; } catch (_) {}
+          }
+        }
+      } else {
+        isMuted = false;
+        if (volume <= 0) {
+          volume = lastNonZeroVolume > 0 ? lastNonZeroVolume : CONFIG.defaultVolume;
+          const pct = Math.round(volume * 100);
+          if (volSlider) {
+            volSlider.value = String(pct);
+            volSlider.style.setProperty("--vol-pct", pct + "%");
+          }
+          if (volValue) volValue.textContent = pct + "%";
+        }
+        if (songEl && !usingFallback) {
+          if (isPlaying && !startInFlight) {
+            clearFade();
+            setSongVolumeSafe(volume);
+          } else {
+            try { songEl.muted = false; } catch (_) {}
+          }
+        }
+      }
+      if (audioCtx && masterGain && isPlaying) {
+        masterGain.gain.setTargetAtTime(targetGainValue(), audioCtx.currentTime, 0.08);
+      }
+      syncUI();
+      return isMuted || volume <= 0;
+    }
+
+    function toggleMute() {
+      return setMuted(!(isMuted || volume <= 0));
     }
 
     async function start() {
+      if (disposed) return;
+
+      if (isPlaying) {
+        if (!document.hidden && ensureContext() && audioCtx.state === "suspended") {
+          try {
+            const rp = audioCtx.resume();
+            if (rp && typeof rp.catch === "function") rp.catch(() => {});
+          } catch (_) {}
+        }
+        if (masterGain && audioCtx) {
+          masterGain.gain.setTargetAtTime(targetGainValue(), audioCtx.currentTime, 0.25);
+        }
+        return;
+      }
+
+      const myGen = ++playGen;
+      startInFlight = true;
+      pausedByVisibility = false;
+      userWantsPlay = true;
+      isPlaying = true;
+      clearFade();
+      initSong();
+      syncUI();
+
+      // Start Web Audio resume synchronously inside gesture WITHOUT awaiting before songEl.play()
+      // so iOS Safari / strict mobile browsers preserve user activation for <audio>.play().
+      let resumePromise = null;
       if (ensureContext() && audioCtx.state === "suspended") {
         try {
-          await audioCtx.resume();
+          resumePromise = audioCtx.resume();
+          if (resumePromise && typeof resumePromise.catch === "function") {
+            resumePromise.catch(() => {});
+          }
         } catch (_) {}
       }
       if (masterGain && audioCtx) {
-        masterGain.gain.setTargetAtTime(Math.max(0.0001, volume * 0.65), audioCtx.currentTime, 0.25);
+        masterGain.gain.setTargetAtTime(targetGainValue(), audioCtx.currentTime, 0.25);
       }
 
-      if (isPlaying) return;
-      initSong();
-      isPlaying = true;
-      syncUI();
+      try {
+        if (songEl && !songFailed) {
+          usingFallback = false;
+          window.clearInterval(chordTimer);
+          chordTimer = null;
+          stopPadNodes();
 
-      if (songEl && !songFailed) {
-        usingFallback = false;
-        window.clearInterval(chordTimer);
-        chordTimer = null;
-
-        if (songEl.paused) {
-          songEl.volume = 0;
-          if (!hasSeeked && CONFIG.songStartAt > 0 && songEl.readyState >= 1) {
-            try {
-              songEl.currentTime = Math.min(CONFIG.songStartAt, Math.max(0, songEl.duration - 1));
-              hasSeeked = true;
-            } catch (_) {}
+          if (songEl.paused) {
+            setSongVolumeSafe(0);
+            try { songEl.muted = getEffectiveVolume() <= 0; } catch (_) {}
+            seekIfNeeded();
           }
-        }
 
-        try {
-          await songEl.play();
-          fadeSongTo(volume, 850);
-          return;
-        } catch (err) {
-          if (err && err.name === "NotAllowedError") {
-            isPlaying = false;
+          try {
+            internalSongOp = true;
+            const playPromise = songEl.play();
+            internalSongOp = false;
+            if (playPromise && typeof playPromise.then === "function") {
+              await playPromise;
+            }
+            if (myGen !== playGen || !isPlaying || disposed || document.hidden) {
+              if ((!isPlaying || document.hidden || disposed) && songEl && !songEl.paused) {
+                pauseSongElementSafe(true);
+              }
+              return;
+            }
+            startInFlight = false;
+            fadeSongTo(getEffectiveVolume(), 850);
             syncUI();
             return;
+          } catch (err) {
+            internalSongOp = false;
+            if (myGen !== playGen || !isPlaying || disposed) {
+              return;
+            }
+            if (err && err.name === "NotAllowedError") {
+              startInFlight = false;
+              isPlaying = false;
+              userWantsPlay = false;
+              syncUI();
+              return;
+            }
+            if (err && err.name === "AbortError") {
+              startInFlight = false;
+              if (!usingFallback) {
+                isPlaying = false;
+                userWantsPlay = false;
+                syncUI();
+              }
+              return;
+            }
+            songFailed = true;
+            syncUI();
           }
-          songFailed = true;
+        }
+
+        if (resumePromise && audioCtx && audioCtx.state === "suspended") {
+          try { await resumePromise; } catch (_) {}
+        }
+        if (myGen !== playGen || !isPlaying || disposed || document.hidden) {
+          return;
+        }
+        startInFlight = false;
+        startSynthFallback();
+      } finally {
+        if (myGen === playGen) {
+          startInFlight = false;
         }
       }
-
-      startSynthFallback();
     }
 
-    function pause() {
+    function pause(opts) {
+      const immediate = Boolean(opts && opts.immediate);
+      const fromVisibility = Boolean(opts && opts.fromVisibility);
+      playGen += 1;
+      const myPauseGen = playGen;
+      startInFlight = false;
       isPlaying = false;
+      if (!fromVisibility) {
+        userWantsPlay = false;
+        pausedByVisibility = false;
+      }
       window.clearInterval(chordTimer);
       chordTimer = null;
+      stopPadNodes();
+      stopChimeNodes();
+      clearFade();
       syncUI();
 
       if (songEl && !usingFallback) {
-        fadeSongTo(0, 350, () => {
-          if (!isPlaying && songEl) songEl.pause();
-        });
+        if (immediate) {
+          pauseSongElementSafe(true);
+        } else {
+          fadeSongTo(0, 350, () => {
+            if (myPauseGen === playGen && !isPlaying && songEl) {
+              pauseSongElementSafe(false);
+            }
+          });
+        }
+      } else if (songEl && !songEl.paused) {
+        pauseSongElementSafe(true);
       }
+
       if (audioCtx && masterGain) {
-        masterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.18);
+        masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, immediate ? 0.02 : 0.14);
+        if (immediate && audioCtx.state === "running" && typeof audioCtx.suspend === "function") {
+          try {
+            const sp = audioCtx.suspend();
+            if (sp && typeof sp.catch === "function") sp.catch(() => {});
+          } catch (_) {}
+        }
       }
     }
 
@@ -737,10 +1177,77 @@
       else start();
     }
 
+    function onVisibilityChange() {
+      if (disposed) return;
+      if (document.hidden) {
+        if (isPlaying) {
+          pausedByVisibility = true;
+          pause({ immediate: true, fromVisibility: true });
+        } else if (audioCtx && audioCtx.state === "running" && typeof audioCtx.suspend === "function") {
+          try {
+            const sp = audioCtx.suspend();
+            if (sp && typeof sp.catch === "function") sp.catch(() => {});
+          } catch (_) {}
+        }
+      } else if (pausedByVisibility && userWantsPlay) {
+        pausedByVisibility = false;
+        start();
+      }
+    }
+
+    function onPageHide(e) {
+      if (disposed) return;
+      if (e && e.persisted) {
+        if (isPlaying) {
+          pausedByVisibility = true;
+          pause({ immediate: true, fromVisibility: true });
+        } else {
+          clearFade();
+          window.clearInterval(chordTimer);
+          chordTimer = null;
+          stopPadNodes();
+          stopChimeNodes();
+        }
+        return;
+      }
+      disposed = true;
+      playGen += 1;
+      startInFlight = false;
+      isPlaying = false;
+      userWantsPlay = false;
+      pausedByVisibility = false;
+      clearFade();
+      window.clearInterval(chordTimer);
+      chordTimer = null;
+      stopPadNodes();
+      stopChimeNodes();
+      pauseSongElementSafe(true);
+      unbindSongHandlers();
+      if (audioCtx) {
+        const ctx = audioCtx;
+        audioCtx = null;
+        masterGain = null;
+        try {
+          if (ctx.state !== "closed" && typeof ctx.close === "function") {
+            const cp = ctx.close();
+            if (cp && typeof cp.catch === "function") cp.catch(() => {});
+          }
+        } catch (_) {}
+      }
+    }
+
+    function onPageShow(e) {
+      if (e && e.persisted && !disposed && pausedByVisibility && userWantsPlay && !document.hidden) {
+        pausedByVisibility = false;
+        start();
+      }
+    }
+
     function init() {
+      if (initialized || disposed) return;
+      initialized = true;
       initSong();
       setVolume(CONFIG.defaultVolume);
-      syncUI();
 
       if (toggleBtn) {
         toggleBtn.addEventListener("click", (e) => {
@@ -770,6 +1277,10 @@
           setVolume(Number(volSlider.value) / 100);
         });
       }
+
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      window.addEventListener("pagehide", onPageHide);
+      window.addEventListener("pageshow", onPageShow);
     }
 
     return {
@@ -778,9 +1289,22 @@
       pause,
       toggle,
       playChime,
-      isPlaying: () => isPlaying
+      setVolume,
+      getVolume: () => volume,
+      getEffectiveVolume,
+      setMuted,
+      toggleMute,
+      isMuted: () => isMuted || volume <= 0,
+      isPlaying: () => isPlaying,
+      isUsingFallback: () => usingFallback,
+      isSongFailed: () => songFailed,
+      getAudioContext: () => (audioCtx && audioCtx.state !== "closed" ? audioCtx : null),
+      getMasterGain: () => masterGain,
+      getSong: () => songEl
     };
   })();
+
+  window.AudioEngine = AudioEngine;
 
   /* ==========================================================================
      3. SCENE 02 — LUSH RANDOMIZED MIDNIGHT FLOWER GARDEN (118 Blooms!)
@@ -798,7 +1322,13 @@
     const whisperEl = $(".garden-whisper");
 
     let built = false;
+    let sceneActive = false;
     let bloomTimer = null;
+    let bloomRafId = 0;
+    let parallaxRafId = 0;
+    let parallaxTicking = false;
+    let parallaxBound = false;
+    const nodTimers = new Map();
 
     const COUNTS = {
       tulips: 20,
@@ -1335,30 +1865,81 @@
       Atmosphere.burstAt(cx, cy, slot.dataset.spark || "#ffd8e7", 11);
       AudioEngine.playChime(Number(slot.dataset.note) || 659.25);
 
+      if (nodTimers.has(slot)) {
+        window.clearTimeout(nodTimers.get(slot));
+        nodTimers.delete(slot);
+      }
       window.clearTimeout(slot._nodTimer);
-      slot._nodTimer = window.setTimeout(() => slot.classList.remove("is-nodding"), 950);
+      const timerId = window.setTimeout(() => {
+        nodTimers.delete(slot);
+        slot._nodTimer = null;
+        slot.classList.remove("is-nodding");
+      }, 950);
+      slot._nodTimer = timerId;
+      nodTimers.set(slot, timerId);
+    }
+
+    function clearNodTimers() {
+      nodTimers.forEach((timerId, slot) => {
+        window.clearTimeout(timerId);
+        if (slot) {
+          slot._nodTimer = null;
+          slot.classList.remove("is-nodding");
+        }
+      });
+      nodTimers.clear();
+    }
+
+    function clearTimers() {
+      if (bloomRafId) {
+        window.cancelAnimationFrame(bloomRafId);
+        bloomRafId = 0;
+      }
+      if (bloomTimer !== null) {
+        window.clearTimeout(bloomTimer);
+        bloomTimer = null;
+      }
+      if (parallaxRafId) {
+        window.cancelAnimationFrame(parallaxRafId);
+        parallaxRafId = 0;
+      }
+      parallaxTicking = false;
+      clearNodTimers();
     }
 
     function bindParallax() {
-      if (!stage || prefersReducedMotion) return;
+      if (parallaxBound || !stage || prefersReducedMotion) return;
+      parallaxBound = true;
       const layers = $$("[data-parallax]", stage);
-      let tx = 0, ty = 0, cx = 0, cy = 0, ticking = false;
+      let tx = 0, ty = 0, cx = 0, cy = 0;
       function apply() {
+        parallaxRafId = 0;
+        const scene2 = $("#scene-2");
+        if (!sceneActive || !scene2 || !scene2.classList.contains("is-active") || scene2.classList.contains("g3d-active")) {
+          parallaxTicking = false;
+          return;
+        }
         cx += (tx - cx) * 0.08;
         cy += (ty - cy) * 0.08;
         layers.forEach((el) => {
           const depth = Number(el.dataset.parallax) || 0;
           el.style.transform = `translate3d(${(cx * depth).toFixed(2)}px, ${(cy * depth * 0.45).toFixed(2)}px, 0)`;
         });
-        if (Math.abs(tx - cx) > 0.08 || Math.abs(ty - cy) > 0.08) window.requestAnimationFrame(apply);
-        else ticking = false;
+        if (Math.abs(tx - cx) > 0.08 || Math.abs(ty - cy) > 0.08) {
+          parallaxRafId = window.requestAnimationFrame(apply);
+        } else {
+          parallaxTicking = false;
+        }
       }
       window.addEventListener("pointermove", (e) => {
         const scene2 = $("#scene-2");
-        if (!scene2 || !scene2.classList.contains("is-active") || scene2.classList.contains("g3d-active")) return;
+        if (!sceneActive || !scene2 || !scene2.classList.contains("is-active") || scene2.classList.contains("g3d-active")) return;
         tx = (e.clientX / window.innerWidth - 0.5) * -20;
         ty = (e.clientY / window.innerHeight - 0.5) * -12;
-        if (!ticking) { ticking = true; window.requestAnimationFrame(apply); }
+        if (!parallaxTicking) {
+          parallaxTicking = true;
+          parallaxRafId = window.requestAnimationFrame(apply);
+        }
       }, { passive: true });
     }
 
@@ -1392,28 +1973,49 @@
 
     function enter() {
       build();
+      sceneActive = true;
       if (!stage) return;
-      window.clearTimeout(bloomTimer);
+      if (bloomRafId) {
+        window.cancelAnimationFrame(bloomRafId);
+        bloomRafId = 0;
+      }
+      if (bloomTimer !== null) {
+        window.clearTimeout(bloomTimer);
+        bloomTimer = null;
+      }
       stage.classList.remove("is-blooming");
-      window.requestAnimationFrame(() => {
-        bloomTimer = window.setTimeout(() => stage.classList.add("is-blooming"), 60);
+      bloomRafId = window.requestAnimationFrame(() => {
+        bloomRafId = 0;
+        if (!sceneActive) return;
+        bloomTimer = window.setTimeout(() => {
+          bloomTimer = null;
+          if (!sceneActive) return;
+          stage.classList.add("is-blooming");
+        }, 60);
       });
     }
 
+    function leave() {
+      sceneActive = false;
+      clearTimers();
+    }
+
     function reset() {
+      sceneActive = false;
+      clearTimers();
       if (!stage) return;
       stage.classList.remove("is-blooming");
       populateGarden();
     }
 
-    return { build, enter, reset };
+    return { build, enter, leave, reset };
   })();
 
   /* ==========================================================================
      4. SCENE 03 — OLD SVG BOUQUET REMOVED (Handled by bouquet3d.js)
      ========================================================================== */
 
-  const BouquetScene = { build() {}, enter() {}, reset() {} };
+  const BouquetScene = { build() {}, enter() {}, leave() {}, reset() {} };
 
   /* ==========================================================================
      5. SCENE 04 — 3D ENVELOPE, BREAKING WAX SEAL & TYPEWRITER LOVE LETTER
@@ -1441,9 +2043,12 @@
     const whisperEl = $("#letter-whisper");
 
     let built = false;
+    let sceneActive = false;
     let isOpened = false;
     let isTyping = false;
     let isFinished = false;
+    let isFolding = false;
+    let tiltBound = false;
     let timers = [];
     let typeTimer = null;
     let pIndex = 0;
@@ -1459,7 +2064,11 @@
     }
 
     function schedule(fn, delay) {
-      const id = window.setTimeout(fn, delay);
+      const id = window.setTimeout(() => {
+        const idx = timers.indexOf(id);
+        if (idx !== -1) timers.splice(idx, 1);
+        fn();
+      }, delay);
       timers.push(id);
       return id;
     }
@@ -1490,11 +2099,12 @@
     }
 
     function bindTilt() {
-      if (!envelope3d || prefersReducedMotion) return;
+      if (tiltBound || !envelope3d || prefersReducedMotion) return;
+      tiltBound = true;
       window.addEventListener(
         "pointermove",
         (e) => {
-          if (!sceneEl || !sceneEl.classList.contains("is-active") || isOpened) return;
+          if (!sceneActive || !sceneEl || !sceneEl.classList.contains("is-active") || isOpened) return;
           const rx = 4 + ((e.clientY / window.innerHeight - 0.5) * -10);
           const ry = (e.clientX / window.innerWidth - 0.5) * 14;
           envelope3d.style.setProperty("--env-rx", rx.toFixed(2) + "deg");
@@ -1606,6 +2216,7 @@
 
     function openEnvelope(evt) {
       if (isOpened || !envelopeWrap || !sealBtn) return;
+      isFolding = false;
       isOpened = true;
       clearAllTimers();
 
@@ -1639,6 +2250,7 @@
       }, 220);
 
       schedule(() => {
+        if (!sceneActive) return;
         if (showcase) showcase.classList.add("is-reading");
         if (sceneEl) sceneEl.classList.add("is-reading");
         if (letterCard) letterCard.setAttribute("aria-hidden", "false");
@@ -1651,6 +2263,7 @@
       isOpened = false;
       isTyping = false;
       isFinished = false;
+      isFolding = true;
       removeCursor();
 
       if (showcase) showcase.classList.remove("is-reading");
@@ -1661,6 +2274,7 @@
       if (bodyEl) bodyEl.innerHTML = "";
 
       schedule(() => {
+        isFolding = false;
         if (envelopeWrap) envelopeWrap.classList.remove("is-open");
         if (sealBtn) sealBtn.classList.remove("is-breaking");
         setWhisper("Tap the wax seal to break it open");
@@ -1714,22 +2328,49 @@
 
     function enter() {
       build();
+      sceneActive = true;
       if (isOpened && !isFinished && !isTyping) {
+        if (envelopeWrap) envelopeWrap.classList.add("is-open");
+        if (showcase) showcase.classList.add("is-reading");
+        if (sceneEl) sceneEl.classList.add("is-reading");
+        if (letterCard) letterCard.setAttribute("aria-hidden", "false");
         revealCompleteLetter();
       }
     }
 
-    function leave() {
+    function leave(ctx) {
+      sceneActive = false;
+      clearAllTimers();
+      if (ctx && ctx.isReplay) return;
       if (isTyping) {
         revealCompleteLetter();
+      } else if (isOpened && !isFinished) {
+        // Left mid-unfold before the letter card opened: revert cleanly to sealed state
+        // so returning offers a fresh tap and avoids triggering off-scene card observers.
+        isOpened = false;
+        isFolding = false;
+        removeCursor();
+        if (showcase) showcase.classList.remove("is-reading");
+        if (sceneEl) sceneEl.classList.remove("is-reading");
+        if (letterCard) letterCard.setAttribute("aria-hidden", "true");
+        if (envelopeWrap) envelopeWrap.classList.remove("is-open");
+        if (sealBtn) sealBtn.classList.remove("is-breaking");
+        setWhisper("Tap the wax seal to break it open");
+      } else if (isFolding) {
+        isFolding = false;
+        if (envelopeWrap) envelopeWrap.classList.remove("is-open");
+        if (sealBtn) sealBtn.classList.remove("is-breaking");
+        setWhisper("Tap the wax seal to break it open");
       }
     }
 
     function reset() {
+      sceneActive = false;
       clearAllTimers();
       isOpened = false;
       isTyping = false;
       isFinished = false;
+      isFolding = false;
       removeCursor();
       if (showcase) showcase.classList.remove("is-reading");
       if (sceneEl) sceneEl.classList.remove("is-reading");
@@ -1762,12 +2403,15 @@
     const desktopMQ = window.matchMedia("(min-width: 640px)");
 
     let built = false;
+    let sceneActive = false;
     let isDesktop = desktopMQ.matches;
     let activeIdx = -1;
     let modalOpen = false;
     let celebrated = false;
     let revealTimer = null;
+    let revealRafId = 0;
     let swapTimer = null;
+    let celebrationTimers = [];
     let lastTriggerEl = null;
     const visited = new Set();
 
@@ -1790,6 +2434,34 @@
       sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor" opacity="0.35"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg>`,
       star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6-4.4-4.2 6-.8z" fill="currentColor" opacity="0.32"/></svg>`
     };
+
+    function scheduleCelebration(fn, delay) {
+      const id = window.setTimeout(() => {
+        const idx = celebrationTimers.indexOf(id);
+        if (idx !== -1) celebrationTimers.splice(idx, 1);
+        fn();
+      }, delay);
+      celebrationTimers.push(id);
+      return id;
+    }
+
+    function clearSceneTimers() {
+      if (revealRafId) {
+        window.cancelAnimationFrame(revealRafId);
+        revealRafId = 0;
+      }
+      if (revealTimer !== null) {
+        window.clearTimeout(revealTimer);
+        revealTimer = null;
+      }
+      if (swapTimer !== null) {
+        window.clearTimeout(swapTimer);
+        swapTimer = null;
+      }
+      if (contentEl) contentEl.classList.remove("is-swapping");
+      celebrationTimers.forEach((id) => window.clearTimeout(id));
+      celebrationTimers = [];
+    }
 
     function getCoords(mem) {
       return isDesktop ? { x: mem.xDt, y: mem.yDt } : { x: mem.x, y: mem.y };
@@ -1894,12 +2566,17 @@
         });
       }
 
-      if (count >= total && !celebrated) {
-        celebrated = true;
-        window.setTimeout(() => {
+      if (count >= total && !celebrated && !celebrationTimers.length) {
+        scheduleCelebration(() => {
+          if (!sceneActive) return;
+          celebrated = true;
           AudioEngine.playChime(523.25);
-          window.setTimeout(() => AudioEngine.playChime(659.25), 140);
-          window.setTimeout(() => AudioEngine.playChime(783.99), 280);
+          scheduleCelebration(() => {
+            if (sceneActive) AudioEngine.playChime(659.25);
+          }, 140);
+          scheduleCelebration(() => {
+            if (sceneActive) AudioEngine.playChime(783.99);
+          }, 280);
           Atmosphere.burstAt(window.innerWidth * 0.25, window.innerHeight * 0.35, "#ffd8e7", 14);
           Atmosphere.burstAt(window.innerWidth * 0.75, window.innerHeight * 0.35, "#d8baff", 14);
         }, 280);
@@ -2013,9 +2690,17 @@
       visited.add(next);
       AudioEngine.playChime(MEMORY_ORBS[next].freq);
 
-      window.clearTimeout(swapTimer);
+      if (swapTimer !== null) {
+        window.clearTimeout(swapTimer);
+        swapTimer = null;
+      }
       if (contentEl) contentEl.classList.add("is-swapping");
       swapTimer = window.setTimeout(() => {
+        swapTimer = null;
+        if (!modalOpen) {
+          if (contentEl) contentEl.classList.remove("is-swapping");
+          return;
+        }
         applyModalData(next);
         updateCounterAndLines();
         if (contentEl) contentEl.classList.remove("is-swapping");
@@ -2023,6 +2708,11 @@
     }
 
     function closeModal() {
+      if (swapTimer !== null) {
+        window.clearTimeout(swapTimer);
+        swapTimer = null;
+      }
+      if (contentEl) contentEl.classList.remove("is-swapping");
       if (!modalEl || !modalOpen) return;
       modalOpen = false;
       modalEl.classList.remove("is-open");
@@ -2059,20 +2749,38 @@
 
     function enter() {
       build();
+      sceneActive = true;
       syncPositions();
       if (!fieldEl) return;
-      window.clearTimeout(revealTimer);
+      if (revealRafId) {
+        window.cancelAnimationFrame(revealRafId);
+        revealRafId = 0;
+      }
+      if (revealTimer !== null) {
+        window.clearTimeout(revealTimer);
+        revealTimer = null;
+      }
       fieldEl.classList.remove("is-revealed");
-      window.requestAnimationFrame(() => {
-        revealTimer = window.setTimeout(() => fieldEl.classList.add("is-revealed"), 60);
+      revealRafId = window.requestAnimationFrame(() => {
+        revealRafId = 0;
+        if (!sceneActive) return;
+        revealTimer = window.setTimeout(() => {
+          revealTimer = null;
+          if (!sceneActive) return;
+          fieldEl.classList.add("is-revealed");
+        }, 60);
       });
     }
 
     function leave() {
+      sceneActive = false;
+      clearSceneTimers();
       closeModal();
     }
 
     function reset() {
+      sceneActive = false;
+      clearSceneTimers();
       closeModal();
       visited.clear();
       celebrated = false;
@@ -2088,7 +2796,7 @@
       reset,
       isModalOpen: () => modalOpen,
       handleKey: (key) => {
-        if (!modalOpen) return false;
+        if (!sceneActive || !modalOpen) return false;
         if (key === "Escape") { closeModal(); return true; }
         if (key === "ArrowRight") { stepModal(1); return true; }
         if (key === "ArrowLeft") { stepModal(-1); return true; }
@@ -2117,12 +2825,17 @@
     const MAX_SAVED_WISHES = 5;
 
     let built = false;
+    let sceneActive = false;
     let hasCelebrated = false;
     let savedWishes = [];
     let timers = [];
 
     function schedule(fn, delay) {
-      const id = window.setTimeout(fn, delay);
+      const id = window.setTimeout(() => {
+        const idx = timers.indexOf(id);
+        if (idx !== -1) timers.splice(idx, 1);
+        fn();
+      }, delay);
       timers.push(id);
       return id;
     }
@@ -2130,6 +2843,7 @@
     function clearTimers() {
       timers.forEach((id) => window.clearTimeout(id));
       timers = [];
+      if (crestEl) crestEl.classList.remove("is-pulsing");
     }
 
     function loadWishes() {
@@ -2355,23 +3069,30 @@
 
     function enter() {
       build();
+      sceneActive = true;
       if (!hasCelebrated) {
-        hasCelebrated = true;
         schedule(() => {
-          if (!sceneEl || !sceneEl.classList.contains("is-active")) return;
+          if (!sceneActive || !sceneEl || !sceneEl.classList.contains("is-active")) return;
+          hasCelebrated = true;
           Atmosphere.burstAt(window.innerWidth * 0.5, window.innerHeight * 0.24, "#ffe2cc", 14);
           AudioEngine.playChime(523.25);
-          schedule(() => AudioEngine.playChime(659.25), 160);
-          schedule(() => AudioEngine.playChime(783.99), 340);
+          schedule(() => {
+            if (sceneActive) AudioEngine.playChime(659.25);
+          }, 160);
+          schedule(() => {
+            if (sceneActive) AudioEngine.playChime(783.99);
+          }, 340);
         }, 480);
       }
     }
 
     function leave() {
+      sceneActive = false;
       clearTimers();
     }
 
     function reset() {
+      sceneActive = false;
       clearTimers();
       hasCelebrated = false;
       renderSavedLanterns();
@@ -2385,6 +3106,8 @@
      8. SCENE NAVIGATION MANAGER (Scenes 01–06)
      ========================================================================== */
 
+  const IntroScene = { build() {}, enter() {}, leave() {}, reset() {} };
+
   const SceneManager = (() => {
     const scenes = $$(".scene");
     const dots = $$(".progress-dot");
@@ -2392,11 +3115,130 @@
     const chapterLabel = $("#chapter-label");
     const veil = $("#transition-veil");
 
+    const sceneControllers = {
+      1: IntroScene,
+      2: GardenScene,
+      3: BouquetScene,
+      4: LetterScene,
+      5: MemoryOrbsScene,
+      6: FinaleScene
+    };
+    const externalHooks = new Map();
+    const changeListeners = new Set();
+
+    let initialized = false;
     let current = 1;
     let isTransitioning = false;
+    let transitionTimer = null;
+    let transitionToken = 0;
+
+    function parseSceneNum(num) {
+      if (num === null || num === undefined || typeof num === "boolean") return NaN;
+      if (typeof num === "string") {
+        const trimmed = num.trim();
+        if (!trimmed) return NaN;
+        const parsed = Number(trimmed);
+        return Number.isInteger(parsed) ? parsed : NaN;
+      }
+      return Number.isInteger(num) ? num : NaN;
+    }
+
+    function getSceneElement(num) {
+      const targetNum = parseSceneNum(num);
+      if (!Number.isInteger(targetNum)) return null;
+      return scenes.find((s) => Number(s.dataset.scene) === targetNum) || null;
+    }
+
+    function syncBodyState() {
+      if (!document.body) return;
+      document.body.dataset.activeScene = String(current);
+      document.body.dataset.sceneTransitioning = isTransitioning ? "true" : "false";
+    }
+
+    function emitEvent(name, detail) {
+      try {
+        document.dispatchEvent(new CustomEvent(name, { detail }));
+      } catch (_) {}
+    }
+
+    function notifyListeners(detail) {
+      Array.from(changeListeners).forEach((fn) => {
+        try {
+          fn(detail);
+        } catch (err) {
+          if (window.console && typeof window.console.warn === "function") {
+            window.console.warn("[SceneManager] Listener error:", err);
+          }
+        }
+      });
+    }
+
+    function invokeController(sceneNum, phase, ctx) {
+      const ctrl = sceneControllers[sceneNum];
+      if (ctrl && typeof ctrl[phase] === "function") {
+        try {
+          ctrl[phase](ctx);
+        } catch (err) {
+          if (window.console && typeof window.console.warn === "function") {
+            window.console.warn("[SceneManager] Scene " + sceneNum + " " + phase + " error:", err);
+          }
+        }
+      }
+      const hooks = externalHooks.get(sceneNum);
+      if (hooks && hooks.size) {
+        Array.from(hooks).forEach((hook) => {
+          const fn = phase === "leave" ? (hook.leave || hook.exit) : hook[phase];
+          if (typeof fn === "function") {
+            try {
+              fn(ctx);
+            } catch (err) {
+              if (window.console && typeof window.console.warn === "function") {
+                window.console.warn("[SceneManager] External hook error (" + sceneNum + ":" + phase + "):", err);
+              }
+            }
+          }
+        });
+      }
+    }
+
+    function clearTransitionTimer() {
+      if (transitionTimer !== null) {
+        window.clearTimeout(transitionTimer);
+        transitionTimer = null;
+      }
+    }
+
+    function normalizeSceneClasses(activeNum, leavingEl) {
+      scenes.forEach((el) => {
+        const elNum = Number(el.dataset.scene);
+        if (elNum === activeNum) {
+          el.classList.remove("is-leaving");
+          el.classList.add("is-active");
+          el.setAttribute("aria-hidden", "false");
+        } else if (leavingEl && el === leavingEl) {
+          el.classList.remove("is-active");
+          el.classList.add("is-leaving");
+          el.setAttribute("aria-hidden", "true");
+        } else {
+          el.classList.remove("is-active");
+          el.classList.remove("is-leaving");
+          el.setAttribute("aria-hidden", "true");
+        }
+      });
+    }
+
+    function finishTransition(myToken, meta) {
+      if (myToken !== transitionToken) return;
+      transitionTimer = null;
+      scenes.forEach((s) => s.classList.remove("is-leaving"));
+      if (veil) veil.classList.remove("is-flashing");
+      isTransitioning = false;
+      syncBodyState();
+      emitEvent("scene:transitionend", meta);
+    }
 
     function updateHUD(num) {
-      const target = scenes.find((s) => Number(s.dataset.scene) === num);
+      const target = getSceneElement(num);
       if (chapterNum) chapterNum.textContent = String(num).padStart(2, "0");
       if (chapterLabel && target) chapterLabel.textContent = target.dataset.title || "";
 
@@ -2408,78 +3250,169 @@
       });
     }
 
-    function runSceneHook(prev, next) {
-      if (prev === 4 && next !== 4) LetterScene.leave();
-      if (prev === 5 && next !== 5) MemoryOrbsScene.leave();
-      if (prev === 6 && next !== 6) FinaleScene.leave();
-      if (next === 2) GardenScene.enter();
-      if (next === 3) BouquetScene.enter();
-      if (next === 4) LetterScene.enter();
-      if (next === 5) MemoryOrbsScene.enter();
-      if (next === 6) FinaleScene.enter();
-    }
+    function goToScene(num, options) {
+      const opts = options && typeof options === "object" ? options : {};
+      const force = Boolean(opts.force);
+      const isReplay = Boolean(opts.isReplay);
+      const skipExit = Boolean(opts.skipExit);
 
-    function goToScene(num) {
-      const targetNum = Number(num);
+      const targetNum = parseSceneNum(num);
       if (
-        isTransitioning ||
-        !Number.isFinite(targetNum) ||
+        !Number.isInteger(targetNum) ||
         targetNum < 1 ||
-        targetNum > CONFIG.totalScenes ||
-        targetNum === current
+        targetNum > CONFIG.totalScenes
       ) {
-        return;
+        return false;
       }
+      if (!force && (isTransitioning || targetNum === current)) {
+        return false;
+      }
+
+      const nextEl = getSceneElement(targetNum);
+      if (!nextEl) return false;
 
       const prevNum = current;
-      const prevEl = scenes.find((s) => Number(s.dataset.scene) === current);
-      const nextEl = scenes.find((s) => Number(s.dataset.scene) === targetNum);
-      if (!nextEl) return;
+      const prevEl = getSceneElement(prevNum);
+      const isSameScene = prevNum === targetNum;
 
+      clearTransitionTimer();
+      transitionToken += 1;
+      const myToken = transitionToken;
       isTransitioning = true;
-      if (veil && !prefersReducedMotion) veil.classList.add("is-flashing");
 
-      if (prevEl) {
-        prevEl.classList.remove("is-active");
-        prevEl.classList.add("is-leaving");
-        prevEl.setAttribute("aria-hidden", "true");
+      const transitionMs = prefersReducedMotion ? 100 : CONFIG.transitionMs;
+      const meta = {
+        from: prevNum,
+        to: targetNum,
+        scene: targetNum,
+        prevScene: prevNum,
+        prevElement: prevEl,
+        element: nextEl,
+        isReplay,
+        transitioning: true
+      };
+
+      try {
+        if (veil && !prefersReducedMotion) veil.classList.add("is-flashing");
+        normalizeSceneClasses(targetNum, isSameScene ? null : prevEl);
+        current = targetNum;
+        syncBodyState();
+        updateHUD(targetNum);
+
+        if (!isSameScene || isReplay) {
+          if (!skipExit) {
+            invokeController(prevNum, "leave", meta);
+          }
+          emitEvent("scene:exit", {
+            from: prevNum,
+            to: targetNum,
+            scene: prevNum,
+            nextScene: targetNum,
+            element: prevEl,
+            isReplay
+          });
+        }
+
+        invokeController(targetNum, "enter", meta);
+        emitEvent("scene:enter", {
+          from: prevNum,
+          to: targetNum,
+          scene: targetNum,
+          prevScene: prevNum,
+          element: nextEl,
+          isReplay
+        });
+        emitEvent("scene:change", meta);
+        notifyListeners(meta);
+      } finally {
+        transitionTimer = window.setTimeout(() => {
+          finishTransition(myToken, {
+            from: prevNum,
+            to: targetNum,
+            scene: targetNum,
+            prevScene: prevNum,
+            prevElement: prevEl,
+            element: nextEl,
+            isReplay,
+            transitioning: false
+          });
+        }, transitionMs);
       }
 
-      nextEl.classList.remove("is-leaving");
-      nextEl.classList.add("is-active");
-      nextEl.setAttribute("aria-hidden", "false");
+      return true;
+    }
 
-      current = targetNum;
-      updateHUD(targetNum);
-      runSceneHook(prevNum, targetNum);
+    function next() {
+      return goToScene(current + 1);
+    }
 
-      window.setTimeout(() => {
-        if (prevEl) prevEl.classList.remove("is-leaving");
-        if (veil) veil.classList.remove("is-flashing");
-        isTransitioning = false;
-      }, prefersReducedMotion ? 100 : CONFIG.transitionMs);
+    function prev() {
+      return goToScene(current - 1);
     }
 
     function replay() {
-      GardenScene.reset();
-      BouquetScene.reset();
-      LetterScene.reset();
-      MemoryOrbsScene.reset();
-      FinaleScene.reset();
-      goToScene(1);
+      const prevNum = current;
+      clearTransitionTimer();
+      transitionToken += 1;
+      isTransitioning = false;
+      syncBodyState();
+
+      const replayCtx = {
+        from: prevNum,
+        to: 1,
+        scene: 1,
+        prevScene: prevNum,
+        isReplay: true
+      };
+
+      invokeController(prevNum, "leave", replayCtx);
+      for (let i = 1; i <= CONFIG.totalScenes; i++) {
+        invokeController(i, "reset", replayCtx);
+      }
+      emitEvent("scene:replay", { from: prevNum, to: 1 });
+      return goToScene(1, { force: true, isReplay: true, skipExit: true });
+    }
+
+    function onChange(fn) {
+      if (typeof fn !== "function") return () => {};
+      changeListeners.add(fn);
+      return () => changeListeners.delete(fn);
+    }
+
+    function offChange(fn) {
+      if (typeof fn !== "function") return;
+      changeListeners.delete(fn);
+    }
+
+    function registerLifecycle(sceneNum, hooks) {
+      const num = parseSceneNum(sceneNum);
+      if (!Number.isInteger(num) || num < 1 || num > CONFIG.totalScenes || !hooks || typeof hooks !== "object") {
+        return () => {};
+      }
+      if (!externalHooks.has(num)) externalHooks.set(num, new Set());
+      const bucket = externalHooks.get(num);
+      bucket.add(hooks);
+      return () => bucket.delete(hooks);
     }
 
     function init() {
+      if (initialized) return;
+      initialized = true;
+
       const recEl = $("#recipient-name");
       const sigEl = $("#sender-signature");
       if (recEl) recEl.textContent = CONFIG.recipient;
       if (sigEl) sigEl.textContent = `by ${CONFIG.sender}`;
 
-      GardenScene.build();
-      BouquetScene.build();
-      LetterScene.build();
-      MemoryOrbsScene.build();
-      FinaleScene.build();
+      for (let i = 1; i <= CONFIG.totalScenes; i++) {
+        invokeController(i, "build");
+      }
+
+      const initialActiveEl = scenes.find((s) => s.classList.contains("is-active"));
+      const initialNum = initialActiveEl ? parseSceneNum(initialActiveEl.dataset.scene) : 1;
+      current = Number.isInteger(initialNum) && initialNum >= 1 && initialNum <= CONFIG.totalScenes ? initialNum : 1;
+      normalizeSceneClasses(current, null);
+      syncBodyState();
 
       const btnEnter = $("#btn-enter");
       if (btnEnter) {
@@ -2505,36 +3438,74 @@
       });
 
       window.addEventListener("keydown", (e) => {
-        if (e.target.matches("input, textarea")) return;
+        if (e.target && e.target.matches && e.target.matches("input, textarea, select")) return;
         if (MemoryOrbsScene.handleKey(e.key)) return;
-        if (e.key === "ArrowRight") goToScene(current + 1);
-        if (e.key === "ArrowLeft") goToScene(current - 1);
+        if (e.key === "ArrowRight") next();
+        if (e.key === "ArrowLeft") prev();
       });
 
-      updateHUD(1);
+      updateHUD(current);
+      const initEl = getSceneElement(current);
+      const initMeta = {
+        from: null,
+        to: current,
+        scene: current,
+        prevScene: null,
+        prevElement: null,
+        element: initEl,
+        isReplay: false,
+        initial: true,
+        transitioning: false
+      };
+      invokeController(current, "enter", initMeta);
+      emitEvent("scene:enter", initMeta);
     }
 
-    return { init, goToScene, replay, getCurrent: () => current };
+    return {
+      init,
+      goToScene,
+      goTo: goToScene,
+      go: goToScene,
+      setScene: goToScene,
+      next,
+      prev,
+      replay,
+      getCurrent: () => current,
+      getCurrentScene: () => current,
+      getTotalScenes: () => CONFIG.totalScenes,
+      isTransitioning: () => isTransitioning,
+      getSceneElement,
+      onChange,
+      offChange,
+      registerLifecycle
+    };
   })();
+
+  window.SceneManager = SceneManager;
 
   /* ==========================================================================
      9. BOOT
      ========================================================================== */
 
+  let booted = false;
   function boot() {
+    if (booted) return;
+    booted = true;
     Atmosphere.init();
     AudioEngine.init();
     SceneManager.init();
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", boot);
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
   } else {
     boot();
   }
 
   window.GardenApp = {
     goToScene: SceneManager.goToScene,
-    replay: SceneManager.replay
+    replay: SceneManager.replay,
+    getCurrent: SceneManager.getCurrent,
+    isTransitioning: SceneManager.isTransitioning
   };
 })();

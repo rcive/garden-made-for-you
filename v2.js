@@ -33,38 +33,95 @@
   const prefersReducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  const OVERLAY_MODAL_SELECTOR = ".bq3d-modal, .g3d-note-modal, .g3d-bq-drawer, .memory-modal";
+  const ACTIVE_3D_MODAL_SELECTOR = ".bq3d-modal.is-open, .g3d-note-modal.is-open, .g3d-bq-drawer.is-open";
+  const SWIPE_BLOCK_TARGET_SELECTOR =
+    "input, textarea, select, button, .v2-player-card, .v2-mood-pill, .memory-modal, #letter-body-scroll, .letter-body-scroll, .volume-popover, .finale-wish-card, .envelope-wrap, #g3d-canvas, .g3d-ui, .g3d-loader, .g3d-note-modal, .g3d-bq-drawer, .g3d-return-pill, .bq3d-modal, .bq3d-stage, .bq3d-scene-trigger";
+
   function is3DOverlayActive() {
     const s2 = document.getElementById("scene-2");
-    if (s2 && s2.classList.contains("is-active") && s2.classList.contains("g3d-active")) {
+    if (
+      s2 &&
+      s2.classList.contains("is-active") &&
+      (s2.classList.contains("g3d-active") || s2.classList.contains("g3d-exploring"))
+    ) {
       return true;
     }
-    return !!document.querySelector(".bq3d-modal.is-open");
+    if (document.body && document.body.classList.contains("g3d-is-exploring")) {
+      return true;
+    }
+    if (window.Garden3D && typeof window.Garden3D.isExploring === "function" && window.Garden3D.isExploring()) {
+      return true;
+    }
+    if (window.Bouquet3D && typeof window.Bouquet3D.isOpen === "function" && window.Bouquet3D.isOpen()) {
+      return true;
+    }
+    return !!document.querySelector(ACTIVE_3D_MODAL_SELECTOR);
+  }
+
+  function isSwipeOverlayBlocked() {
+    if (document.hidden || is3DOverlayActive()) return true;
+    if (document.body && document.body.classList.contains("v4-modal-open")) return true;
+    if (document.querySelector(".memory-modal.is-open, .g3d-loader.is-visible")) return true;
+    if (window.GardenApp && typeof window.GardenApp.isTransitioning === "function" && window.GardenApp.isTransitioning()) {
+      return true;
+    }
+    return false;
+  }
+
+  function isBlockedSwipeTarget(target) {
+    return !!(target && typeof target.closest === "function" && target.closest(SWIPE_BLOCK_TARGET_SELECTOR));
+  }
+
+  const overlayListeners = new Set();
+  let overlayObserversStarted = false;
+
+  function notifyOverlayListeners() {
+    overlayListeners.forEach((fn) => fn());
   }
 
   function observe3DOverlayState(onChange) {
+    if (typeof onChange === "function") overlayListeners.add(onChange);
+    if (overlayObserversStarted) return;
+    overlayObserversStarted = true;
+
     const s2 = document.getElementById("scene-2");
     if (s2) {
-      const s2Obs = new MutationObserver(onChange);
+      const s2Obs = new MutationObserver(notifyOverlayListeners);
       s2Obs.observe(s2, { attributes: true, attributeFilter: ["class"] });
+    }
+    if (document.body) {
+      const bodyClassObs = new MutationObserver(notifyOverlayListeners);
+      bodyClassObs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     }
     const attachModalObs = (el) => {
       if (!el || el.dataset.v2OverlayObserved) return;
       el.dataset.v2OverlayObserved = "1";
-      const modalObs = new MutationObserver(onChange);
+      const modalObs = new MutationObserver(notifyOverlayListeners);
       modalObs.observe(el, { attributes: true, attributeFilter: ["class"] });
     };
-    attachModalObs(document.querySelector(".bq3d-modal"));
+    document.querySelectorAll(OVERLAY_MODAL_SELECTOR).forEach(attachModalObs);
     const bodyObs = new MutationObserver((mutations) => {
+      let found = false;
       for (let i = 0; i < mutations.length; i++) {
         const added = mutations[i].addedNodes;
         for (let j = 0; j < added.length; j++) {
           const node = added[j];
-          if (node.nodeType === 1 && node.classList && node.classList.contains("bq3d-modal")) {
+          if (!node || node.nodeType !== 1) continue;
+          if (node.matches && node.matches(OVERLAY_MODAL_SELECTOR)) {
             attachModalObs(node);
-            onChange();
+            found = true;
+          }
+          if (node.querySelectorAll) {
+            const nested = node.querySelectorAll(OVERLAY_MODAL_SELECTOR);
+            for (let k = 0; k < nested.length; k++) {
+              attachModalObs(nested[k]);
+              found = true;
+            }
           }
         }
       }
+      if (found) notifyOverlayListeners();
     });
     bodyObs.observe(document.body, { childList: true });
   }
@@ -74,19 +131,47 @@
 
   let currentMood = V2_CONFIG.defaultMood;
   let toastTimer = null;
+  let toastToken = 0;
+  let resetSwipeTracking = () => {};
 
   /* ------------------------------------------------------------------------
      1. CHAPTER PEEK TOAST
      ------------------------------------------------------------------------ */
   let toastEl = null;
 
-  function showToast(text) {
+  function hideToast() {
+    toastToken += 1;
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (toastEl) {
+      toastEl.classList.remove("is-visible");
+    }
+  }
+
+  function showToast(text, options) {
     if (!V2_CONFIG.enableToasts || !toastEl || !text) return;
+    const expectedScene = options && options.scene !== undefined && options.scene !== null
+      ? String(options.scene)
+      : null;
+    if (expectedScene) {
+      const active = $(".scene.is-active");
+      const activeNum = active && active.dataset ? String(active.dataset.scene) : "";
+      if (!activeNum || activeNum !== expectedScene) return;
+    }
+    toastToken += 1;
+    const myToken = toastToken;
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
     toastEl.textContent = text;
     toastEl.classList.add("is-visible");
-    window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
-      toastEl.classList.remove("is-visible");
+      if (myToken !== toastToken) return;
+      toastTimer = null;
+      if (toastEl) toastEl.classList.remove("is-visible");
     }, 1750);
   }
 
@@ -94,75 +179,245 @@
      2. GENTLE RAIN AUDIO ENGINE (Web Audio API — Zero Extra Audio Files)
      ------------------------------------------------------------------------ */
   const RainAudio = (() => {
+    const UNLOCK_EVENTS = ["pointerup", "touchend", "click", "keydown"];
     let ctx = null;
+    let source = null;
+    let highpass = null;
+    let lowpass = null;
     let gainNode = null;
     let isMuted = false;
     let isActive = false;
+    let disposed = false;
+    let initialized = false;
+    let unlockBound = false;
+    let syncGen = 0;
+    let suspendTimer = null;
+
+    function getTargetGain() {
+      const ae = window.AudioEngine;
+      if (ae) {
+        if (typeof ae.isMuted === "function" && ae.isMuted()) return 0;
+        if (typeof ae.getEffectiveVolume === "function") {
+          const eff = ae.getEffectiveVolume();
+          if (!Number.isFinite(eff) || eff <= 0) return 0;
+          return Math.min(0.35, V2_CONFIG.rainVolume * (eff / 0.38));
+        }
+      }
+      return V2_CONFIG.rainVolume;
+    }
+
+    function clearSuspendTimer() {
+      if (suspendTimer !== null) {
+        window.clearTimeout(suspendTimer);
+        suspendTimer = null;
+      }
+    }
+
+    function scheduleSuspend() {
+      clearSuspendTimer();
+      if (!ctx || ctx.state !== "running" || typeof ctx.suspend !== "function") return;
+      suspendTimer = window.setTimeout(() => {
+        suspendTimer = null;
+        if (disposed || !ctx || ctx.state !== "running") return;
+        if (!isActive || isMuted || document.hidden || getTargetGain() <= 0) {
+          try {
+            const sp = ctx.suspend();
+            if (sp && typeof sp.catch === "function") sp.catch(() => {});
+          } catch (_) {}
+        }
+      }, 750);
+    }
+
+    function onUnlockGesture(e) {
+      if (disposed || !isActive || isMuted) {
+        unbindUnlock();
+        return;
+      }
+      if (e && e.target && typeof e.target.closest === "function" && e.target.closest("#v2-rain-btn, .v2-mood-btn")) {
+        return;
+      }
+      if (document.hidden) return;
+      sync(true);
+    }
+
+    function bindUnlock() {
+      if (unlockBound || disposed) return;
+      unlockBound = true;
+      UNLOCK_EVENTS.forEach((ev) => {
+        document.addEventListener(ev, onUnlockGesture, true);
+      });
+    }
+
+    function unbindUnlock() {
+      if (!unlockBound) return;
+      unlockBound = false;
+      UNLOCK_EVENTS.forEach((ev) => {
+        document.removeEventListener(ev, onUnlockGesture, true);
+      });
+    }
+
+    function teardownGraph() {
+      if (source) {
+        try { source.stop(); } catch (_) {}
+        try { source.disconnect(); } catch (_) {}
+        source = null;
+      }
+      if (highpass) {
+        try { highpass.disconnect(); } catch (_) {}
+        highpass = null;
+      }
+      if (lowpass) {
+        try { lowpass.disconnect(); } catch (_) {}
+        lowpass = null;
+      }
+      if (gainNode) {
+        try { gainNode.disconnect(); } catch (_) {}
+        gainNode = null;
+      }
+      if (ctx) {
+        const oldCtx = ctx;
+        ctx = null;
+        try {
+          if (oldCtx.state !== "closed" && typeof oldCtx.close === "function") {
+            const cp = oldCtx.close();
+            if (cp && typeof cp.catch === "function") cp.catch(() => {});
+          }
+        } catch (_) {}
+      }
+    }
 
     function ensureGraph() {
+      if (disposed) return false;
+      if (ctx && ctx.state === "closed") {
+        teardownGraph();
+      }
       if (ctx) return true;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
-      ctx = new AC();
+      try {
+        ctx = new AC();
 
-      // 3-second soft pink-noise loop
-      const length = ctx.sampleRate * 3;
-      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-      for (let i = 0; i < length; i++) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
-        b5 = -0.7616 * b5 - white * 0.0168980;
-        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
-        b6 = white * 0.115926;
+        // 3-second soft pink-noise loop
+        const length = ctx.sampleRate * 3;
+        const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < length; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + white * 0.0555179;
+          b1 = 0.99332 * b1 + white * 0.0750759;
+          b2 = 0.969 * b2 + white * 0.153852;
+          b3 = 0.8665 * b3 + white * 0.3104856;
+          b4 = 0.55 * b4 + white * 0.5329522;
+          b5 = -0.7616 * b5 - white * 0.016898;
+          data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+          b6 = white * 0.115926;
+        }
+
+        source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+
+        lowpass = ctx.createBiquadFilter();
+        lowpass.type = "lowpass";
+        lowpass.frequency.value = 1150;
+        lowpass.Q.value = 0.55;
+
+        highpass = ctx.createBiquadFilter();
+        highpass.type = "highpass";
+        highpass.frequency.value = 190;
+
+        gainNode = ctx.createGain();
+        gainNode.gain.value = 0;
+
+        source.connect(highpass);
+        highpass.connect(lowpass);
+        lowpass.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        source.start();
+        return true;
+      } catch (_) {
+        teardownGraph();
+        return false;
       }
+    }
 
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-
-      const lowpass = ctx.createBiquadFilter();
-      lowpass.type = "lowpass";
-      lowpass.frequency.value = 1150;
-      lowpass.Q.value = 0.5;
-
-      const highpass = ctx.createBiquadFilter();
-      highpass.type = "highpass";
-      highpass.frequency.value = 190;
-
-      gainNode = ctx.createGain();
-      gainNode.gain.value = 0.0001;
-
-      source.connect(highpass);
-      highpass.connect(lowpass);
-      lowpass.connect(gainNode);
-      gainNode.connect(ctx.destination);
-      source.start();
-      return true;
+    function arm(shouldPlay) {
+      if (disposed) return;
+      isActive = Boolean(shouldPlay);
+      if (isActive && !isMuted && getTargetGain() > 0) {
+        if (!ctx || ctx.state !== "running") {
+          bindUnlock();
+        }
+      } else {
+        unbindUnlock();
+        sync(false);
+      }
     }
 
     async function sync(shouldPlay) {
+      if (disposed) return;
       isActive = Boolean(shouldPlay);
-      if (!isActive || isMuted) {
+      const myGen = ++syncGen;
+      const targetGain = getTargetGain();
+
+      if (!isActive || isMuted || document.hidden || targetGain <= 0) {
+        if (!isActive || isMuted) {
+          unbindUnlock();
+        } else if (isActive && !isMuted && targetGain <= 0) {
+          unbindUnlock();
+        }
         if (ctx && gainNode) {
-          gainNode.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3);
+          gainNode.gain.setTargetAtTime(0, ctx.currentTime, document.hidden ? 0.02 : 0.25);
+          if (document.hidden) {
+            clearSuspendTimer();
+            if (ctx.state === "running" && typeof ctx.suspend === "function") {
+              try {
+                const sp = ctx.suspend();
+                if (sp && typeof sp.catch === "function") sp.catch(() => {});
+              } catch (_) {}
+            }
+          } else {
+            scheduleSuspend();
+          }
         }
         return;
       }
+
+      clearSuspendTimer();
       if (!ensureGraph()) return;
+
       if (ctx.state === "suspended") {
         try {
           await ctx.resume();
         } catch (_) {
+          if (myGen === syncGen && isActive && !isMuted && !disposed) {
+            bindUnlock();
+          }
           return;
         }
       }
-      gainNode.gain.setTargetAtTime(V2_CONFIG.rainVolume, ctx.currentTime, 0.55);
+
+      // Guard against stale async resume after mood change, mute, or tab hide
+      if (myGen !== syncGen || disposed || !isActive || isMuted || document.hidden) {
+        if (ctx && gainNode && (!isActive || isMuted || document.hidden)) {
+          gainNode.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
+          scheduleSuspend();
+        }
+        return;
+      }
+
+      if (ctx.state !== "running") {
+        bindUnlock();
+        return;
+      }
+
+      unbindUnlock();
+      const freshTarget = getTargetGain();
+      gainNode.gain.setTargetAtTime(freshTarget, ctx.currentTime, 0.55);
+      if (freshTarget <= 0) {
+        scheduleSuspend();
+      }
     }
 
     function toggleMute() {
@@ -171,7 +426,86 @@
       return isMuted;
     }
 
+    function onVisibilityChange() {
+      if (disposed) return;
+      if (document.hidden) {
+        syncGen += 1;
+        clearSuspendTimer();
+        if (ctx && gainNode) {
+          gainNode.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+          if (ctx.state === "running" && typeof ctx.suspend === "function") {
+            try {
+              const sp = ctx.suspend();
+              if (sp && typeof sp.catch === "function") sp.catch(() => {});
+            } catch (_) {}
+          }
+        }
+      } else if (isActive && !isMuted) {
+        sync(true);
+      }
+    }
+
+    function onAudioState() {
+      if (disposed || !isActive || isMuted || document.hidden) return;
+      const target = getTargetGain();
+      if (target <= 0) {
+        syncGen += 1;
+        if (ctx && gainNode) {
+          gainNode.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+          scheduleSuspend();
+        }
+      } else if (ctx && gainNode && ctx.state === "running") {
+        clearSuspendTimer();
+        gainNode.gain.setTargetAtTime(target, ctx.currentTime, 0.15);
+      } else if (ctx && ctx.state === "suspended") {
+        // Resume only if graph was already created (avoid premature pre-gesture creation)
+        sync(true);
+      } else {
+        bindUnlock();
+      }
+    }
+
+    function onPageHide(e) {
+      if (disposed) return;
+      if (e && e.persisted) {
+        syncGen += 1;
+        clearSuspendTimer();
+        if (ctx && gainNode) {
+          gainNode.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+          if (ctx.state === "running" && typeof ctx.suspend === "function") {
+            try {
+              const sp = ctx.suspend();
+              if (sp && typeof sp.catch === "function") sp.catch(() => {});
+            } catch (_) {}
+          }
+        }
+        return;
+      }
+      disposed = true;
+      syncGen += 1;
+      clearSuspendTimer();
+      unbindUnlock();
+      teardownGraph();
+    }
+
+    function onPageShow(e) {
+      if (e && e.persisted && !disposed && isActive && !isMuted && !document.hidden) {
+        sync(true);
+      }
+    }
+
+    function init() {
+      if (initialized || disposed) return;
+      initialized = true;
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      document.addEventListener("garden:audio-state", onAudioState);
+      window.addEventListener("pagehide", onPageHide);
+      window.addEventListener("pageshow", onPageShow);
+    }
+
     return {
+      init,
+      arm,
       sync,
       toggleMute,
       isMuted: () => isMuted
@@ -258,6 +592,7 @@
         });
       }
       if (trail.length > 90) trail.splice(0, trail.length - 90);
+      startLoop();
     }
 
     function drawSpark(x, y, r, color, alpha) {
@@ -291,6 +626,13 @@
       const goldTarget = currentMood === "golden" ? 1 : 0;
       rainAlpha += (rainTarget - rainAlpha) * Math.min(1, dt * 2.4);
       goldenAlpha += (goldTarget - goldenAlpha) * Math.min(1, dt * 2.0);
+      if (rainTarget === 0 && rainAlpha <= 0.015) {
+        rainAlpha = 0;
+        ripples.length = 0;
+      }
+      if (goldTarget === 0 && goldenAlpha <= 0.015) {
+        goldenAlpha = 0;
+      }
 
       // Slanted ambient rain + subtle ground ripples
       if (rainAlpha > 0.015) {
@@ -380,11 +722,29 @@
         }
       }
 
-      if (!document.hidden && !is3DOverlayActive()) {
+      if (!document.hidden && !is3DOverlayActive() && hasActiveEffects()) {
         rafId = window.requestAnimationFrame(frame);
       } else {
         rafId = 0;
       }
+    }
+
+    function hasActiveEffects() {
+      return (
+        currentMood === "rain" ||
+        currentMood === "golden" ||
+        rainAlpha > 0.015 ||
+        goldenAlpha > 0.015 ||
+        trail.length > 0 ||
+        ripples.length > 0
+      );
+    }
+
+    function startLoop() {
+      if (!canvas || !ctx || prefersReducedMotion || document.hidden || is3DOverlayActive()) return;
+      if (!hasActiveEffects() || rafId) return;
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(frame);
     }
 
     function syncRunState() {
@@ -403,9 +763,8 @@
         }
       } else {
         canvas.style.visibility = "";
-        if (!rafId) {
-          lastTime = performance.now();
-          rafId = window.requestAnimationFrame(frame);
+        if (hasActiveEffects()) {
+          startLoop();
         }
       }
     }
@@ -427,7 +786,7 @@
       syncRunState();
     }
 
-    return { init };
+    return { init, sync: syncRunState };
   })();
 
   /* ------------------------------------------------------------------------
@@ -491,6 +850,7 @@
 
     const rainBtn = $("#v2-rain-btn");
     if (rainBtn) rainBtn.hidden = valid !== "rain";
+    FxCanvas.sync();
 
     try {
       window.localStorage.setItem(MOOD_STORAGE_KEY, valid);
@@ -499,6 +859,8 @@
     if (fromUser) {
       RainAudio.sync(valid === "rain");
       showToast(MOOD_LABELS[valid]);
+    } else {
+      RainAudio.arm(valid === "rain");
     }
   }
 
@@ -562,17 +924,60 @@
 
     const audioControl = $("#audio-control");
     const audioToggle = $("#audio-toggle");
-    let songBound = false;
+    let boundSong = null;
+    let songHandlers = null;
     let isSeeking = false;
 
+    function getAuthoritativePlaying() {
+      const ae = window.AudioEngine;
+      if (ae && typeof ae.isPlaying === "function") return Boolean(ae.isPlaying());
+      return Boolean(audioControl && audioControl.classList.contains("is-playing"));
+    }
+
+    function isFallbackMode() {
+      const ae = window.AudioEngine;
+      if (!ae) return false;
+      const usingFb = typeof ae.isUsingFallback === "function" && ae.isUsingFallback();
+      const failed = typeof ae.isSongFailed === "function" && ae.isSongFailed();
+      return Boolean(usingFb || failed);
+    }
+
+    function syncRainBtnUI() {
+      const muted = RainAudio.isMuted();
+      rainBtn.textContent = muted ? "Rain Off" : "Rain On";
+      rainBtn.classList.toggle("is-muted", muted);
+      rainBtn.setAttribute("aria-pressed", String(!muted));
+      rainBtn.setAttribute("aria-label", muted ? "Unmute rain sound" : "Mute rain sound");
+    }
+
+    function resetSeekUI() {
+      isSeeking = false;
+      seekWrap.hidden = true;
+      seekInput.value = "0";
+      seekInput.style.setProperty("--v2-prog", "0%");
+      if (document.activeElement === seekInput) seekInput.blur();
+      ringFill.style.strokeDashoffset = String(RING_CIRC);
+    }
+
     function setPlayingUI(playing) {
-      dock.classList.toggle("is-playing", playing);
-      playBtn.textContent = playing ? "Pause" : "Play Song";
+      const active = Boolean(playing);
+      dock.classList.toggle("is-playing", active);
+      playBtn.textContent = active ? "Pause" : "Play Song";
+      playBtn.setAttribute("aria-pressed", String(active));
+      playBtn.setAttribute("aria-label", active ? "Pause song" : "Play song");
+      if (isFallbackMode()) {
+        resetSeekUI();
+      }
     }
 
     function syncProgress() {
+      if (isFallbackMode()) {
+        resetSeekUI();
+        return;
+      }
       const song = window.__gardenSong;
-      if (!song || !Number.isFinite(song.duration) || song.duration <= 0) {
+      if (!song || song.error || !Number.isFinite(song.duration) || song.duration <= 0) {
+        resetSeekUI();
         return;
       }
       seekWrap.hidden = false;
@@ -586,26 +991,74 @@
       timeDur.textContent = formatTime(song.duration);
     }
 
+    function unbindSong() {
+      if (!boundSong || !songHandlers) return;
+      isSeeking = false;
+      boundSong.removeEventListener("loadedmetadata", songHandlers.loadedmetadata);
+      boundSong.removeEventListener("timeupdate", songHandlers.timeupdate);
+      boundSong.removeEventListener("play", songHandlers.play);
+      boundSong.removeEventListener("pause", songHandlers.pause);
+      boundSong.removeEventListener("ended", songHandlers.ended);
+      boundSong.removeEventListener("error", songHandlers.error);
+      boundSong.removeEventListener("emptied", songHandlers.emptied);
+      boundSong = null;
+      songHandlers = null;
+    }
+
     function tryBindSong() {
-      if (songBound || !window.__gardenSong) return;
-      songBound = true;
       const song = window.__gardenSong;
-      song.addEventListener("loadedmetadata", syncProgress);
-      song.addEventListener("timeupdate", syncProgress);
-      song.addEventListener("play", () => setPlayingUI(true));
-      song.addEventListener("pause", () => setPlayingUI(false));
-      song.addEventListener("ended", syncProgress);
+      if (!song) return;
+      if (boundSong === song) return;
+      if (boundSong) unbindSong();
+      songHandlers = {
+        loadedmetadata: syncProgress,
+        timeupdate: syncProgress,
+        play: () => {
+          setPlayingUI(getAuthoritativePlaying());
+          syncProgress();
+        },
+        pause: () => {
+          setPlayingUI(getAuthoritativePlaying());
+          syncProgress();
+        },
+        ended: syncProgress,
+        error: () => {
+          resetSeekUI();
+          setPlayingUI(getAuthoritativePlaying());
+          syncProgress();
+        },
+        emptied: () => {
+          resetSeekUI();
+          setPlayingUI(getAuthoritativePlaying());
+        }
+      };
+      song.addEventListener("loadedmetadata", songHandlers.loadedmetadata);
+      song.addEventListener("timeupdate", songHandlers.timeupdate);
+      song.addEventListener("play", songHandlers.play);
+      song.addEventListener("pause", songHandlers.pause);
+      song.addEventListener("ended", songHandlers.ended);
+      song.addEventListener("error", songHandlers.error);
+      song.addEventListener("emptied", songHandlers.emptied);
+      boundSong = song;
       syncProgress();
     }
 
-    // Mirror v1's existing Sound button state reliably
+    // Sync directly from authoritative AudioEngine state event + MutationObserver fallback
+    document.addEventListener("garden:audio-state", () => {
+      tryBindSong();
+      setPlayingUI(getAuthoritativePlaying());
+      syncProgress();
+    });
+
     if (audioControl) {
-      setPlayingUI(audioControl.classList.contains("is-playing"));
+      setPlayingUI(getAuthoritativePlaying());
       const obs = new MutationObserver(() => {
-        setPlayingUI(audioControl.classList.contains("is-playing"));
+        setPlayingUI(getAuthoritativePlaying());
         tryBindSong();
       });
       obs.observe(audioControl, { attributes: true, attributeFilter: ["class"] });
+    } else {
+      setPlayingUI(getAuthoritativePlaying());
     }
 
     dock.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -628,42 +1081,56 @@
     playBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       tryBindSong();
-      if (audioToggle) audioToggle.click();
+      if (audioToggle) {
+        audioToggle.click();
+      } else if (window.AudioEngine && typeof window.AudioEngine.toggle === "function") {
+        window.AudioEngine.toggle();
+      }
     });
 
     rainBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      const muted = RainAudio.toggleMute();
-      rainBtn.textContent = muted ? "Rain Off" : "Rain On";
-      rainBtn.classList.toggle("is-muted", muted);
+      RainAudio.toggleMute();
+      syncRainBtnUI();
     });
 
+    function finishSeek() {
+      if (!isSeeking) return;
+      isSeeking = false;
+      syncProgress();
+    }
+
     seekInput.addEventListener("input", () => {
+      const song = window.__gardenSong;
+      if (isFallbackMode() || !song || song.error || !Number.isFinite(song.duration) || song.duration <= 0) {
+        resetSeekUI();
+        return;
+      }
       isSeeking = true;
       const pct = Number(seekInput.value) / 10;
       seekInput.style.setProperty("--v2-prog", pct.toFixed(2) + "%");
-      const song = window.__gardenSong;
-      if (song && Number.isFinite(song.duration)) {
-        timeCur.textContent = formatTime((pct / 100) * song.duration);
-      }
+      timeCur.textContent = formatTime((pct / 100) * song.duration);
     });
 
     seekInput.addEventListener("change", () => {
       const song = window.__gardenSong;
       if (song && Number.isFinite(song.duration) && song.duration > 0) {
-        song.currentTime = (Number(seekInput.value) / 1000) * song.duration;
+        const nextTime = Math.max(0, Math.min(song.duration, (Number(seekInput.value) / 1000) * song.duration));
+        try { song.currentTime = nextTime; } catch (_) {}
       }
       isSeeking = false;
       syncProgress();
     });
 
-    // If user clicks anywhere on first tap in Rain mood, wake rain audio gracefully
-    document.addEventListener("pointerdown", () => {
-      tryBindSong();
-      if (currentMood === "rain") RainAudio.sync(true);
-    }, { once: true });
+    seekInput.addEventListener("pointercancel", finishSeek);
+    seekInput.addEventListener("blur", finishSeek);
+
+    window.addEventListener("pagehide", (e) => {
+      if (!e || !e.persisted) unbindSong();
+    });
 
     tryBindSong();
+    syncRainBtnUI();
     rainBtn.hidden = currentMood !== "rain";
   }
 
@@ -677,18 +1144,22 @@
     let startTime = 0;
     let tracking = false;
 
+    function resetSwipe() {
+      startX = 0;
+      startY = 0;
+      startTime = 0;
+      tracking = false;
+    }
+
+    resetSwipeTracking = resetSwipe;
+
     document.addEventListener("touchstart", (e) => {
       if (e.touches.length !== 1) {
-        tracking = false;
+        resetSwipe();
         return;
       }
-      if (
-        e.target.closest(
-          "input, textarea, select, button, .v2-player-card, .v2-mood-pill, .memory-modal, #letter-body-scroll, .letter-body-scroll, .volume-popover, .finale-wish-card, .envelope-wrap"
-        ) ||
-        $(".memory-modal.is-open")
-      ) {
-        tracking = false;
+      if (isSwipeOverlayBlocked() || isBlockedSwipeTarget(e.target)) {
+        resetSwipe();
         return;
       }
       const t = e.touches[0];
@@ -699,14 +1170,24 @@
     }, { passive: true });
 
     document.addEventListener("touchend", (e) => {
-      if (!tracking || e.changedTouches.length !== 1) return;
-      tracking = false;
-      const dt = performance.now() - startTime;
-      if (dt > 650) return;
+      if (!tracking || e.changedTouches.length !== 1 || (e.touches && e.touches.length > 0)) {
+        resetSwipe();
+        return;
+      }
+      const sX = startX;
+      const sY = startY;
+      const sT = startTime;
+      resetSwipe();
+
+      if (isSwipeOverlayBlocked() || isBlockedSwipeTarget(e.target)) {
+        return;
+      }
+      const dt = performance.now() - sT;
+      if (!sT || dt < 0 || dt > 650) return;
 
       const t = e.changedTouches[0];
-      const dx = t.clientX - startX;
-      const dy = t.clientY - startY;
+      const dx = t.clientX - sX;
+      const dy = t.clientY - sY;
       if (Math.abs(dx) < 68 || Math.abs(dy) > Math.abs(dx) * 0.65) return;
 
       const active = $(".scene.is-active");
@@ -716,6 +1197,15 @@
         window.GardenApp.goToScene(next);
       }
     }, { passive: true });
+
+    document.addEventListener("touchcancel", resetSwipe, { passive: true });
+    window.addEventListener("blur", resetSwipe, { passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) resetSwipe();
+    });
+    observe3DOverlayState(() => {
+      if (isSwipeOverlayBlocked()) resetSwipe();
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -724,16 +1214,85 @@
   function watchSceneChanges() {
     const scenes = $$(".scene");
     if (!scenes.length) return;
-    let lastActive = ($(".scene.is-active") || {}).dataset?.scene || "1";
+    let lastActive = String(($(".scene.is-active") || {}).dataset?.scene || "1");
+    let suppressReplayToastFor = null;
+
+    function getSceneElByNum(num) {
+      return scenes.find((s) => s.dataset && String(s.dataset.scene) === String(num)) || null;
+    }
+
+    function showChapterToast(sceneEl, num) {
+      const key = String(num);
+      if (!sceneEl || !key) return;
+      if (suppressReplayToastFor === key) return;
+      const act = $(".scene.is-active");
+      const actNum = act && act.dataset ? String(act.dataset.scene) : "";
+      if (!actNum || actNum !== key) return;
+      if (key === lastActive) return;
+      lastActive = key;
+      const title = sceneEl.dataset.title || "";
+      showToast(`${String(key).padStart(2, "0")}${title ? " · " + title : ""}`, { scene: key });
+    }
+
+    document.addEventListener("scene:exit", (e) => {
+      const detail = (e && e.detail) || {};
+      resetSwipeTracking();
+      hideToast();
+      if (!detail.isReplay) {
+        suppressReplayToastFor = null;
+      }
+    });
+
+    document.addEventListener("scene:replay", (e) => {
+      const detail = (e && e.detail) || {};
+      const targetNum = detail.to !== undefined && detail.to !== null ? String(detail.to) : "1";
+      resetSwipeTracking();
+      hideToast();
+      suppressReplayToastFor = targetNum;
+      const act = $(".scene.is-active");
+      if (act && act.dataset && act.dataset.scene) {
+        lastActive = String(act.dataset.scene);
+      }
+    });
+
+    document.addEventListener("scene:enter", (e) => {
+      const detail = (e && e.detail) || {};
+      const rawNum = detail.scene !== undefined && detail.scene !== null
+        ? detail.scene
+        : (detail.to !== undefined && detail.to !== null ? detail.to : null);
+      const act = $(".scene.is-active");
+      const key = rawNum !== null
+        ? String(rawNum)
+        : (act && act.dataset && act.dataset.scene ? String(act.dataset.scene) : "");
+      if (!key) return;
+      if (detail.initial) {
+        lastActive = key;
+        hideToast();
+        return;
+      }
+      if (detail.isReplay) {
+        suppressReplayToastFor = key;
+        lastActive = key;
+        hideToast();
+        return;
+      }
+      if (suppressReplayToastFor && suppressReplayToastFor !== key) {
+        suppressReplayToastFor = null;
+      }
+      const el = (detail.element && detail.element.nodeType === 1) ? detail.element : getSceneElByNum(key);
+      showChapterToast(el, key);
+    });
+
+    document.addEventListener("scene:transitionend", () => {
+      suppressReplayToastFor = null;
+    });
 
     const obs = new MutationObserver(() => {
       const act = $(".scene.is-active");
-      if (!act) return;
-      const num = act.dataset.scene;
-      if (num && num !== lastActive) {
-        lastActive = num;
-        const title = act.dataset.title || "";
-        showToast(`${String(num).padStart(2, "0")}${title ? " · " + title : ""}`);
+      if (!act || !act.dataset || !act.dataset.scene) return;
+      const num = String(act.dataset.scene);
+      if (num !== lastActive) {
+        showChapterToast(act, num);
       }
     });
 
@@ -743,7 +1302,11 @@
   /* ------------------------------------------------------------------------
      8. BOOT
      ------------------------------------------------------------------------ */
+  let v2Booted = false;
   function boot() {
+    if (v2Booted) return;
+    v2Booted = true;
+    RainAudio.init();
     toastEl = document.createElement("div");
     toastEl.className = "v2-toast";
     toastEl.setAttribute("aria-live", "polite");

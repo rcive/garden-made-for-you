@@ -1424,6 +1424,30 @@
     }, 600);
   }
 
+  function onSceneTransition() {
+    if (moduleDisposed) return;
+    if (
+      isOpen ||
+      rafId ||
+      renderer ||
+      scene ||
+      canvasEl ||
+      visibilityListenerBound ||
+      stageListeners.length > 0 ||
+      (modalEl && modalEl.classList.contains("is-open"))
+    ) {
+      close();
+    }
+  }
+
+  function onSceneExit() {
+    onSceneTransition();
+  }
+
+  function onSceneReplay() {
+    onSceneTransition();
+  }
+
   function onPageHide(e) {
     if (e && e.persisted) return;
     dispose();
@@ -1439,6 +1463,8 @@
       scheduleDrawerAttach();
       watchScene3();
       addTrackedListener(moduleListeners, document, "garden3d:ready", onGardenReady, false, false);
+      addTrackedListener(moduleListeners, document, "scene:exit", onSceneExit, false, false);
+      addTrackedListener(moduleListeners, document, "scene:replay", onSceneReplay, false, false);
       addTrackedListener(moduleListeners, window, "pagehide", onPageHide, false, false);
       return true;
     } catch (err) {

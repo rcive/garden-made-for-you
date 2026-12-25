@@ -180,7 +180,13 @@
   var hadEnteredGarden = false;
   var finalePending = false;
   var audioCtx = null;
+  var ownsAudioCtx = false;
   var activeAudioNodes = [];
+  var lastChimeAt = 0;
+  var lastChimeType = "";
+  var MAX_CHIME_NODES = 12;
+  var CHIME_COOLDOWN_MS = 120;
+  var CHIME_SAME_TYPE_MS = 200;
 
   // Lifecycle & resource tracking
   var styleEl = null;
@@ -266,7 +272,7 @@
     if (attachHeldTimer) { clearTimeout(attachHeldTimer); attachHeldTimer = 0; }
   }
 
-  function closeAudioContext() {
+  function stopChimeNodes() {
     while (activeAudioNodes.length > 0) {
       var entry = activeAudioNodes.pop();
       if (!entry) continue;
@@ -279,15 +285,30 @@
         try { entry.gain.disconnect(); } catch (_) {}
       }
     }
+  }
+
+  function closeAudioContext() {
+    stopChimeNodes();
     if (audioCtx) {
       var ctx = audioCtx;
+      var shouldClose = ownsAudioCtx;
       audioCtx = null;
-      try {
-        if (ctx.state !== "closed" && typeof ctx.close === "function") {
-          var cp = ctx.close();
-          if (cp && typeof cp.catch === "function") cp.catch(function () {});
-        }
-      } catch (_) {}
+      ownsAudioCtx = false;
+      if (shouldClose) {
+        try {
+          if (ctx.state !== "closed" && typeof ctx.close === "function") {
+            var cp = ctx.close();
+            if (cp && typeof cp.catch === "function") cp.catch(function () {});
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  function onVisibilityChange() {
+    if (disposed) return;
+    if (document.hidden) {
+      stopChimeNodes();
     }
   }
 
@@ -511,6 +532,25 @@
     }
   }
 
+  function flushAllPendingPickups() {
+    if (pickupQueueTimer) {
+      clearTimeout(pickupQueueTimer);
+      pickupQueueTimer = 0;
+    }
+    if (disposed) return false;
+    var hadItems = pickupQueue.length > 0;
+    while (pickupQueue.length > 0) {
+      var queued = pickupQueue.shift();
+      if (queued && typeof queued.id === "string" && queued.id && heldFlowerIds.indexOf(queued.id) === -1) {
+        heldFlowerIds.push(queued.id);
+      }
+    }
+    if (hadItems) {
+      syncHeldFlowers();
+    }
+    return hadItems;
+  }
+
   function enqueuePickup(item) {
     if (disposed || !item || typeof item.id !== "string") return;
     if (isFlowerQueued(item.id) || heldFlowerIds.indexOf(item.id) !== -1) return;
@@ -558,33 +598,95 @@
      Soft Web Audio Chime (Zero MP3 Downloads, Safe Fallback)
      ------------------------------------------------------------------------ */
   function playChime(type) {
-    if (disposed) return;
+    if (disposed || document.hidden) return;
     try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx || audioCtx.state === "closed") audioCtx = new AC();
+      var ae = window.AudioEngine;
+      var volScale = 1;
+      if (ae) {
+        if (typeof ae.isPlaying === "function" && !ae.isPlaying()) return;
+        if (typeof ae.isMuted === "function" && ae.isMuted()) return;
+        if (typeof ae.getEffectiveVolume === "function") {
+          var eff = ae.getEffectiveVolume();
+          if (!Number.isFinite(eff) || eff <= 0) return;
+          volScale = Math.max(0, Math.min(1, eff));
+        }
+      }
+
+      var nowMs = (typeof performance !== "undefined" && typeof performance.now === "function")
+        ? performance.now()
+        : Date.now();
+      var chimeKey = type || "pick";
+      if (chimeKey !== "finale") {
+        if (nowMs - lastChimeAt < CHIME_COOLDOWN_MS) return;
+        if (chimeKey === lastChimeType && nowMs - lastChimeAt < CHIME_SAME_TYPE_MS) return;
+      }
+      lastChimeAt = nowMs;
+      lastChimeType = chimeKey;
+
+      var sharedCtx = (ae && typeof ae.getAudioContext === "function") ? ae.getAudioContext() : null;
+      var destNode = null;
+      var viaMaster = false;
+      if (sharedCtx && sharedCtx.state !== "closed") {
+        if (ownsAudioCtx && audioCtx && audioCtx !== sharedCtx) {
+          closeAudioContext();
+        }
+        audioCtx = sharedCtx;
+        ownsAudioCtx = false;
+        var master = (ae && typeof ae.getMasterGain === "function") ? ae.getMasterGain() : null;
+        if (master) {
+          destNode = master;
+          viaMaster = true;
+        } else {
+          destNode = sharedCtx.destination;
+        }
+      } else {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx || audioCtx.state === "closed" || !ownsAudioCtx) {
+          audioCtx = new AC();
+          ownsAudioCtx = true;
+        }
+        destNode = audioCtx.destination;
+      }
+
       if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
         var rp = audioCtx.resume();
         if (rp && typeof rp.catch === "function") rp.catch(function () {});
       }
 
       var now = audioCtx.currentTime;
-      var notes = type === "note" ? [523.25, 659.25, 783.99]
-        : type === "wish" ? [392.0, 523.25, 659.25]
-        : type === "finale" ? [440.0, 554.37, 659.25, 880.0]
+      var notes = chimeKey === "note" ? [523.25, 659.25, 783.99]
+        : chimeKey === "wish" ? [392.0, 523.25, 659.25]
+        : chimeKey === "finale" ? [440.0, 554.37, 659.25, 880.0]
         : [587.33, 880.0];
+      var peak = viaMaster
+        ? (chimeKey === "finale" ? 0.095 : 0.065)
+        : Math.max(0.001, (chimeKey === "finale" ? 0.09 : 0.06) * volScale);
 
       notes.forEach(function (freq, idx) {
+        while (activeAudioNodes.length >= MAX_CHIME_NODES) {
+          var oldest = activeAudioNodes.shift();
+          if (!oldest) continue;
+          if (oldest.osc) {
+            try { oldest.osc.onended = null; } catch (_) {}
+            try { oldest.osc.stop(); } catch (_) {}
+            try { oldest.osc.disconnect(); } catch (_) {}
+          }
+          if (oldest.gain) {
+            try { oldest.gain.disconnect(); } catch (_) {}
+          }
+        }
         var osc = audioCtx.createOscillator();
         var gain = audioCtx.createGain();
         var nodeRec = { osc: osc, gain: gain };
+        var t0 = now + idx * 0.085;
         osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.085);
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.085);
-        gain.gain.exponentialRampToValueAtTime(type === "finale" ? 0.09 : 0.06, now + idx * 0.085 + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.085 + 0.65);
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.65);
         osc.connect(gain);
-        gain.connect(audioCtx.destination);
+        gain.connect(destNode);
         activeAudioNodes.push(nodeRec);
         osc.onended = function () {
           osc.onended = null;
@@ -593,8 +695,8 @@
           try { osc.disconnect(); } catch (_) {}
           try { gain.disconnect(); } catch (_) {}
         };
-        osc.start(now + idx * 0.085);
-        osc.stop(now + idx * 0.085 + 0.72);
+        osc.start(t0);
+        osc.stop(t0 + 0.72);
       });
     } catch (_) {}
   }
@@ -681,14 +783,37 @@
   }
 
   function onWindowKeydown(e) {
-    if (disposed || !e || e.key !== "Escape") return;
-    if (noteModalEl && noteModalEl.classList.contains("is-open")) {
-      e.stopPropagation();
-      closeNoteModal();
-    } else if (bouquetDrawerEl && bouquetDrawerEl.classList.contains("is-open")) {
-      e.stopPropagation();
-      closeBouquetDrawer();
+    if (disposed || !e) return;
+    if (e.key === "Escape") {
+      if (noteModalEl && noteModalEl.classList.contains("is-open")) {
+        e.stopPropagation();
+        closeNoteModal();
+      } else if (bouquetDrawerEl && bouquetDrawerEl.classList.contains("is-open")) {
+        e.stopPropagation();
+        closeBouquetDrawer();
+      }
+      return;
     }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && isAnyOverlayOpen()) {
+      if (typeof e.preventDefault === "function") e.preventDefault();
+      if (typeof e.stopPropagation === "function") e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+    }
+  }
+
+  function isScene2Active() {
+    var scene2El = document.getElementById("scene-2");
+    if (scene2El && !scene2El.classList.contains("is-active")) {
+      return false;
+    }
+    var sm = window.SceneManager;
+    if (sm && typeof sm.getCurrent === "function") {
+      return Number(sm.getCurrent()) === 2;
+    }
+    if (scene2El) {
+      return scene2El.classList.contains("is-active");
+    }
+    return false;
   }
 
   function buildModals() {
@@ -755,15 +880,15 @@
     isolate(returnBtnEl);
     addTrackedListener(moduleListeners, returnBtnEl, "click", function (e) {
       e.stopPropagation();
-      if (disposed || !g3d) return;
-      g3d.goScene(2);
+      if (disposed || !g3d || typeof g3d.goScene !== "function") return;
       if (returnExploreTimer) {
         clearTimeout(returnExploreTimer);
         returnExploreTimer = 0;
       }
+      if (g3d.goScene(2) === false) return;
       returnExploreTimer = setTimeout(function () {
         returnExploreTimer = 0;
-        if (!disposed && g3d && typeof g3d.setExploring === "function") {
+        if (!disposed && g3d && isScene2Active() && typeof g3d.setExploring === "function") {
           g3d.setExploring(true);
         }
       }, 180);
@@ -1664,6 +1789,51 @@
     }
   }
 
+  function isScene2ExitEvent(e) {
+    var d = e && e.detail ? e.detail : null;
+    if (!d) return false;
+    var scene2El = document.getElementById("scene-2");
+    var isFromScene2 = Number(d.scene) === 2 || Number(d.from) === 2 || (scene2El && d.element === scene2El);
+    if (!isFromScene2) return false;
+    var hasTarget = d.nextScene !== undefined || d.to !== undefined;
+    var toScene = d.nextScene !== undefined ? Number(d.nextScene) : Number(d.to);
+    if (hasTarget && toScene === 2 && !d.isReplay) return false;
+    return true;
+  }
+
+  function cleanupTransientSceneState() {
+    closeNoteModal();
+    closeBouquetDrawer();
+    activeTarget = null;
+    if (g3d && typeof g3d.setInteractPrompt === "function") {
+      g3d.setInteractPrompt({ visible: false });
+    }
+    if (finaleTimer) {
+      clearTimeout(finaleTimer);
+      finaleTimer = 0;
+    }
+    finalePending = false;
+    if (returnExploreTimer) {
+      clearTimeout(returnExploreTimer);
+      returnExploreTimer = 0;
+    }
+    disposeFlyingPickups();
+    flushAllPendingPickups();
+  }
+
+  function onSceneExit(e) {
+    if (disposed) return;
+    cleanupTransientSceneState();
+    if (isScene2ExitEvent(e) && returnBtnEl && hadEnteredGarden) {
+      returnBtnEl.classList.add("is-visible");
+    }
+  }
+
+  function onSceneReplay() {
+    if (disposed) return;
+    cleanupTransientSceneState();
+  }
+
   /* ------------------------------------------------------------------------
      Attach to Garden3D
      ------------------------------------------------------------------------ */
@@ -1755,6 +1925,8 @@
       if (typeof api.setInteractionHandler === "function") {
         api.setInteractionHandler(handler);
       }
+      addTrackedListener(moduleListeners, document, "scene:exit", onSceneExit, false, false);
+      addTrackedListener(moduleListeners, document, "scene:replay", onSceneReplay, false, false);
 
       // Ensure Character3D gets held bouquet even if it attached slightly after us
       if (attachHeldTimer) {
@@ -1796,6 +1968,7 @@
     }
   }
 
+  addTrackedListener(moduleListeners, document, "visibilitychange", onVisibilityChange, false, false);
   addTrackedListener(moduleListeners, window, "pagehide", onPageHide, false, false);
 
   if (window.Garden3D && window.Garden3D.isReady && window.Garden3D.isReady()) {

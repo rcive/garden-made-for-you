@@ -300,6 +300,7 @@
   var rainRippleTimer = 0;
   var petalRippleTimer = 0;
   var toastTimer = 0;
+  var orbitHintTimer = 0;
   var rippleCursor = 0;
 
   // External bridges (registered by character3d.js & interactions3d.js)
@@ -349,11 +350,14 @@
   var moodTargetKey = getActiveMoodKey();
   var moodObserver = null;
   var sceneObserver = null;
-  var keydownHandler = null;
-  var keyupHandler = null;
-  var blurHandler = null;
-  var visibilityHandler = null;
-  var pagehideHandler = null;
+  var joystickListeners = [];
+  var inputListeners = [];
+  var contextListeners = [];
+  var sceneEventListeners = [];
+  var joystickBound = false;
+  var inputsBound = false;
+  var sceneEventsBound = false;
+  var lastNotifiedSceneActive = null;
   var disposed = false;
   var raycaster = null;
   var tapNdc = null;
@@ -543,6 +547,75 @@
     return resource;
   }
 
+  function addTrackedListener(list, target, type, handler, options, capture) {
+    if (!target || typeof target.addEventListener !== "function" || !handler) return;
+    target.addEventListener(type, handler, options !== undefined ? options : !!capture);
+    list.push({
+      target: target,
+      type: type,
+      handler: handler,
+      capture: !!capture
+    });
+  }
+
+  function clearTrackedListeners(list) {
+    while (list.length > 0) {
+      var rec = list.pop();
+      if (rec && rec.target && typeof rec.target.removeEventListener === "function") {
+        try {
+          rec.target.removeEventListener(rec.type, rec.handler, rec.capture);
+        } catch (_) {}
+      }
+    }
+  }
+
+  function clearToastTimer() {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = 0;
+    }
+  }
+
+  function hideToast() {
+    clearToastTimer();
+    if (toastEl) toastEl.classList.remove("is-visible");
+  }
+
+  function clearOrbitHintTimer() {
+    if (orbitHintTimer) {
+      clearTimeout(orbitHintTimer);
+      orbitHintTimer = 0;
+    }
+  }
+
+  function resetJoy() {
+    joy.x = 0;
+    joy.y = 0;
+    joy.active = false;
+    joy.pointerId = null;
+    if (dpadEl) dpadEl.classList.remove("is-active");
+    if (dpadCore) dpadCore.style.transform = "translate3d(0,0,0)";
+    if (dpadArrows) {
+      if (dpadArrows.up) dpadArrows.up.classList.remove("is-lit");
+      if (dpadArrows.down) dpadArrows.down.classList.remove("is-lit");
+      if (dpadArrows.left) dpadArrows.left.classList.remove("is-lit");
+      if (dpadArrows.right) dpadArrows.right.classList.remove("is-lit");
+    }
+  }
+
+  function clearTransientInput() {
+    Object.keys(keys).forEach(function (k) { keys[k] = false; });
+    activePointers.clear();
+    lastPinchDist = 0;
+    tapCandidate = null;
+    resetJoy();
+    if (canvas) canvas.classList.remove("is-dragging");
+    cam.velYaw = 0;
+    cam.velPitch = 0;
+    cam.introVelYaw = 0;
+    cam.introVelPitch = 0;
+  }
+
   /* ------------------------------------------------------------------------
      SVG Icon Library (Minimal Luxury Hairline Strokes)
      ------------------------------------------------------------------------ */
@@ -567,7 +640,7 @@
      Build HUD DOM
      ------------------------------------------------------------------------ */
   function buildUI() {
-    if (uiRoot) return;
+    if (disposed || uiRoot) return;
 
     uiRoot = document.createElement("div");
     uiRoot.className = "g3d-ui";
@@ -771,20 +844,9 @@
   }
 
   function bindJoystick() {
+    if (joystickBound || disposed || !dpadEl || !dpadCore) return;
+    joystickBound = true;
     var maxR = 36;
-
-    function resetJoy() {
-      joy.x = 0;
-      joy.y = 0;
-      joy.active = false;
-      joy.pointerId = null;
-      dpadEl.classList.remove("is-active");
-      dpadCore.style.transform = "translate3d(0,0,0)";
-      dpadArrows.up.classList.remove("is-lit");
-      dpadArrows.down.classList.remove("is-lit");
-      dpadArrows.left.classList.remove("is-lit");
-      dpadArrows.right.classList.remove("is-lit");
-    }
 
     function updateFromClient(clientX, clientY) {
       var rect = dpadEl.getBoundingClientRect();
@@ -808,7 +870,7 @@
       if (Math.hypot(joy.x, joy.y) > 0.16 && autoWalk) setAutoWalk(false);
     }
 
-    dpadEl.addEventListener("pointerdown", function (e) {
+    addTrackedListener(joystickListeners, dpadEl, "pointerdown", function (e) {
       e.stopPropagation();
       e.preventDefault();
       joy.active = true;
@@ -817,42 +879,45 @@
       if (joyHintEl) joyHintEl.style.opacity = "0";
       try { dpadEl.setPointerCapture(e.pointerId); } catch (_) {}
       updateFromClient(e.clientX, e.clientY);
-    }, { passive: false });
+    }, { passive: false }, false);
 
-    dpadEl.addEventListener("pointermove", function (e) {
+    addTrackedListener(joystickListeners, dpadEl, "pointermove", function (e) {
       if (!joy.active || e.pointerId !== joy.pointerId) return;
       e.stopPropagation();
       e.preventDefault();
       updateFromClient(e.clientX, e.clientY);
-    }, { passive: false });
+    }, { passive: false }, false);
 
     ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (ev) {
-      dpadEl.addEventListener(ev, function (e) {
+      addTrackedListener(joystickListeners, dpadEl, ev, function (e) {
         if (joy.pointerId !== null && e.pointerId !== undefined && e.pointerId !== joy.pointerId) return;
         e.stopPropagation();
         resetJoy();
-      }, { passive: true });
+      }, { passive: true }, false);
     });
 
     ["touchstart", "touchmove"].forEach(function (ev) {
-      dpadEl.addEventListener(ev, function (e) {
+      addTrackedListener(joystickListeners, dpadEl, ev, function (e) {
         e.stopPropagation();
         if (e.cancelable) e.preventDefault();
-      }, { passive: false });
+      }, { passive: false }, false);
     });
 
-    window.addEventListener("blur", resetJoy);
+    addTrackedListener(joystickListeners, window, "blur", resetJoy, false, false);
   }
 
   /* ------------------------------------------------------------------------
      Smooth 360° Orbit Drag / Pinch / Tap / Keyboard Controls
      ------------------------------------------------------------------------ */
   function bindInputs() {
-    canvas.addEventListener("contextmenu", function (e) {
-      if (sceneActive) e.preventDefault();
-    });
+    if (inputsBound || disposed || !canvas) return;
+    inputsBound = true;
 
-    canvas.addEventListener("pointerdown", function (e) {
+    addTrackedListener(inputListeners, canvas, "contextmenu", function (e) {
+      if (sceneActive) e.preventDefault();
+    }, false, false);
+
+    addTrackedListener(inputListeners, canvas, "pointerdown", function (e) {
       if (!sceneActive) return;
       e.stopPropagation();
 
@@ -881,9 +946,9 @@
           lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         }
       }
-    }, { passive: false });
+    }, { passive: false }, false);
 
-    canvas.addEventListener("pointermove", function (e) {
+    addTrackedListener(inputListeners, canvas, "pointermove", function (e) {
       if (!sceneActive || !activePointers.has(e.pointerId)) return;
       if (e.pointerType === "mouse" && e.buttons === 0) {
         onPointerEnd(e);
@@ -939,7 +1004,7 @@
         }
         lastPinchDist = pd;
       }
-    }, { passive: false });
+    }, { passive: false }, false);
 
     function onPointerEnd(e) {
       if (!activePointers.has(e.pointerId)) return;
@@ -964,18 +1029,18 @@
     }
 
     ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (ev) {
-      canvas.addEventListener(ev, onPointerEnd, { passive: true });
+      addTrackedListener(inputListeners, canvas, ev, onPointerEnd, { passive: true }, false);
     });
 
     ["touchstart", "touchmove"].forEach(function (ev) {
-      canvas.addEventListener(ev, function (e) {
+      addTrackedListener(inputListeners, canvas, ev, function (e) {
         if (!sceneActive) return;
         e.stopPropagation();
         if (e.cancelable) e.preventDefault();
-      }, { passive: false });
+      }, { passive: false }, false);
     });
 
-    canvas.addEventListener("wheel", function (e) {
+    addTrackedListener(inputListeners, canvas, "wheel", function (e) {
       if (!sceneActive) return;
       e.preventDefault();
       if (!exploring) {
@@ -987,9 +1052,9 @@
         camera.fov = clamp(camera.fov + e.deltaY * 0.02, 42, 70);
         camera.updateProjectionMatrix();
       }
-    }, { passive: false });
+    }, { passive: false }, false);
 
-    keydownHandler = function (e) {
+    addTrackedListener(inputListeners, window, "keydown", function (e) {
       if (!exploring || !sceneActive) return;
       var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea") return;
@@ -1010,32 +1075,17 @@
         var openModal = document.querySelector(".g3d-note-modal.is-open");
         if (!openModal) setExploring(false);
       }
-    };
-    window.addEventListener("keydown", keydownHandler);
+    }, false, false);
 
-    keyupHandler = function (e) {
+    addTrackedListener(inputListeners, window, "keyup", function (e) {
       var k = e.key.toLowerCase();
       keys[k] = false;
       if (k === "shift") keys.shift = false;
-    };
-    window.addEventListener("keyup", keyupHandler);
+    }, false, false);
 
-    function clearTransientInput() {
-      Object.keys(keys).forEach(function (k) { keys[k] = false; });
-      activePointers.clear();
-      lastPinchDist = 0;
-      tapCandidate = null;
-      if (canvas) canvas.classList.remove("is-dragging");
-      cam.velYaw = 0;
-      cam.velPitch = 0;
-      cam.introVelYaw = 0;
-      cam.introVelPitch = 0;
-    }
+    addTrackedListener(inputListeners, window, "blur", clearTransientInput, false, false);
 
-    blurHandler = clearTransientInput;
-    window.addEventListener("blur", blurHandler);
-
-    visibilityHandler = function () {
+    addTrackedListener(inputListeners, document, "visibilitychange", function () {
       if (document.hidden) {
         clearTransientInput();
         cancelAnimationFrame(rafId);
@@ -1046,16 +1096,14 @@
         rafId = 0;
         loop(lastTime);
       }
-    };
-    document.addEventListener("visibilitychange", visibilityHandler);
+    }, false, false);
 
-    pagehideHandler = function (e) {
+    addTrackedListener(inputListeners, window, "pagehide", function (e) {
       if (e && e.persisted) return;
       dispose();
-    };
-    window.addEventListener("pagehide", pagehideHandler);
+    }, false, false);
 
-    window.addEventListener("resize", handleResize, { passive: true });
+    addTrackedListener(inputListeners, window, "resize", handleResize, { passive: true }, false);
   }
 
   function handleWorldTap(clientX, clientY) {
@@ -1156,7 +1204,7 @@
   }
 
   function initThree() {
-    if (initialized || failedInit) return;
+    if (disposed || initialized || failedInit) return;
     if (!window.THREE || !window.GardenTextures || !window.GardenShaders || !window.GardenAssets) {
       failedInit = true;
       console.warn("[Garden3D] Missing required 3D modules — falling back to 2D view.");
@@ -1196,14 +1244,15 @@
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
 
-      canvas.addEventListener("webglcontextlost", function (e) {
+      addTrackedListener(contextListeners, canvas, "webglcontextlost", function (e) {
         e.preventDefault();
         contextLost = true;
+        clearTransientInput();
         cancelAnimationFrame(rafId);
         rafId = 0;
         showToast("3D view paused — restoring…", 2500);
-      });
-      canvas.addEventListener("webglcontextrestored", function () {
+      }, false, false);
+      addTrackedListener(contextListeners, canvas, "webglcontextrestored", function () {
         contextLost = false;
         lastTime = performance.now();
         if (sceneActive && !document.hidden && !disposed) {
@@ -1211,14 +1260,14 @@
           rafId = 0;
           loop(lastTime);
         }
-      });
+      }, false, false);
 
       scene = new THREE.Scene();
       moodCur = cloneMoodState(moodTargetKey);
       scene.fog = new THREE.FogExp2(moodCur.fogColor.getHex(), moodCur.fogDensity);
       scene.background = moodCur.fogColor.clone();
 
-      camera = new THREE.PerspectiveCamera(isMobile ? 60 : 54, w / h, 0.15, 250);
+      camera = new THREE.PerspectiveCamera(w < 760 ? 60 : 54, w / h, 0.15, 250);
 
       raycaster = new THREE.Raycaster();
       tapNdc = new THREE.Vector2();
@@ -1344,6 +1393,9 @@
       document.dispatchEvent(new CustomEvent("garden3d:ready", { detail: window.Garden3D }));
     } catch (err) {
       failedInit = true;
+      clearTrackedListeners(inputListeners);
+      inputsBound = false;
+      clearTrackedListeners(contextListeners);
       if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
       console.warn("[Garden3D] WebGL fallback to 2D SVG:", err);
     }
@@ -1530,6 +1582,7 @@
      State Transitions & Navigation
      ------------------------------------------------------------------------ */
   function setExploring(on) {
+    if (disposed) return;
     if (on && !initialized) initThree();
     if (!initialized) return;
     exploring = !!on;
@@ -1557,26 +1610,23 @@
       if (externalChar && externalChar.setVisible) externalChar.setVisible(true);
 
       if (!cam.shownOrbitHint) {
-        cam.shownOrbitHint = true;
-        setTimeout(function () {
-          if (exploring) {
+        clearOrbitHintTimer();
+        orbitHintTimer = setTimeout(function () {
+          orbitHintTimer = 0;
+          if (!disposed && sceneActive && exploring && !cam.shownOrbitHint) {
+            cam.shownOrbitHint = true;
             showToast("স্ক্রিন ড্র্যাগ করে ৩৬০° ঘোরাও · জয়স্টিক টানলে ক্যারেক্টার হাঁটবে", 3400);
           }
         }, 850);
       }
     } else {
+      clearOrbitHintTimer();
       setAutoWalk(false);
       glide = null;
-      joy.x = 0; joy.y = 0; joy.active = false;
-      activePointers.clear();
-      cam.velYaw = 0;
-      cam.velPitch = 0;
-      cam.introVelYaw = 0;
-      cam.introVelPitch = 0;
+      clearTransientInput();
       cam.introTargetYaw = cam.introYaw;
       cam.introTargetPitch = cam.introPitch;
       cam.introUserControlled = false;
-      Object.keys(keys).forEach(function (k) { keys[k] = false; });
       setInteractPrompt({ visible: false });
       cam.yaw = cam.yaw + wrapAngle(0 - cam.yaw);
       cam.targetYaw = cam.yaw;
@@ -1615,18 +1665,49 @@
   }
 
   function goScene(sceneNum) {
-    if (exploring) setExploring(false);
     var sm = window.SceneManager;
+    var result;
+    var hasSmMethod = false;
     if (sm) {
-      if (typeof sm.goTo === "function") { sm.goTo(sceneNum); return; }
-      if (typeof sm.go === "function") { sm.go(sceneNum); return; }
-      if (typeof sm.setScene === "function") { sm.setScene(sceneNum); return; }
-      if (sceneNum === 3 && typeof sm.next === "function") { sm.next(); return; }
+      if (typeof sm.goToScene === "function") {
+        hasSmMethod = true;
+        result = sm.goToScene(sceneNum);
+      } else if (typeof sm.goTo === "function") {
+        hasSmMethod = true;
+        result = sm.goTo(sceneNum);
+      } else if (typeof sm.go === "function") {
+        hasSmMethod = true;
+        result = sm.go(sceneNum);
+      } else if (typeof sm.setScene === "function") {
+        hasSmMethod = true;
+        result = sm.setScene(sceneNum);
+      } else if (sceneNum === 3 && typeof sm.next === "function") {
+        hasSmMethod = true;
+        result = sm.next();
+      }
+    }
+    if (hasSmMethod) {
+      var accepted = result === true || (result === undefined && !sceneEl.classList.contains("is-active"));
+      if (accepted && exploring && (!sceneEl.classList.contains("is-active") || Number(sceneNum) !== 2)) {
+        setExploring(false);
+      }
+      return accepted;
     }
     var targetBtn =
-      document.querySelector('[data-scene-target="' + sceneNum + '"], [data-goto="' + sceneNum + '"]') ||
+      document.querySelector(
+        '#progress-nav [data-go-scene="' + sceneNum + '"], [data-go-scene="' + sceneNum + '"], [data-scene-target="' + sceneNum + '"], [data-goto="' + sceneNum + '"]'
+      ) ||
       (sceneNum === 3 ? sceneEl.querySelector(".garden-footer-nav .btn-next, .garden-footer-nav button:last-of-type") : null);
-    if (targetBtn) targetBtn.click();
+    if (targetBtn) {
+      var wasActive = sceneEl.classList.contains("is-active");
+      targetBtn.click();
+      var transitioned = !wasActive || !sceneEl.classList.contains("is-active");
+      if (transitioned && exploring && !sceneEl.classList.contains("is-active")) {
+        setExploring(false);
+      }
+      return transitioned;
+    }
+    return false;
   }
 
   /* ------------------------------------------------------------------------
@@ -2101,12 +2182,13 @@
      HUD Helpers exposed on window.Garden3D
      ------------------------------------------------------------------------ */
   function showToast(msg, duration) {
-    if (!toastEl || !msg) return;
+    if (disposed || !toastEl || !msg) return;
     toastEl.textContent = msg;
     toastEl.classList.add("is-visible");
-    clearTimeout(toastTimer);
+    clearToastTimer();
     toastTimer = setTimeout(function () {
-      toastEl.classList.remove("is-visible");
+      toastTimer = 0;
+      if (toastEl) toastEl.classList.remove("is-visible");
     }, duration || 2400);
   }
 
@@ -2152,15 +2234,23 @@
   /* ------------------------------------------------------------------------
      Scene Lifecycle & Mood Observers (Lazy Init)
      ------------------------------------------------------------------------ */
-  function syncSceneVisibility() {
-    var active = sceneEl.classList.contains("is-active");
-    if (active === sceneActive && initialized) return;
+  function applySceneActive(active) {
+    if (disposed) return;
+    active = !!active;
+    if (active === sceneActive && (initialized || failedInit || (!active && lastNotifiedSceneActive === false))) {
+      return;
+    }
+    var wasActive = sceneActive;
     sceneActive = active;
 
     if (active) {
       buildUI();
-      if (!initialized && !failedInit) initThree();
-      handleResize();
+      var didInit = false;
+      if (!initialized && !failedInit) {
+        initThree();
+        didInit = initialized;
+      }
+      if (!didInit) handleResize();
       lastTime = performance.now();
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -2168,11 +2258,71 @@
     } else {
       cancelAnimationFrame(rafId);
       rafId = 0;
+      clearOrbitHintTimer();
+      clearTransientInput();
+      if (wasActive) hideToast();
       if (exploring) setExploring(false);
     }
-    if (interactionHandler && typeof interactionHandler.onSceneChange === "function") {
+    if (interactionHandler && typeof interactionHandler.onSceneChange === "function" && lastNotifiedSceneActive !== active) {
+      lastNotifiedSceneActive = active;
       interactionHandler.onSceneChange(active);
+    } else if (lastNotifiedSceneActive !== active && !interactionHandler) {
+      lastNotifiedSceneActive = active;
     }
+  }
+
+  function syncSceneVisibility() {
+    applySceneActive(sceneEl.classList.contains("is-active"));
+  }
+
+  function isGardenEvent(e) {
+    var d = e && e.detail ? e.detail : null;
+    if (!d) return false;
+    return Number(d.scene) === 2 || Number(d.to) === 2 || d.element === sceneEl;
+  }
+
+  function isGardenExitEvent(e) {
+    var d = e && e.detail ? e.detail : null;
+    if (!d) return false;
+    return Number(d.scene) === 2 || Number(d.from) === 2 || d.element === sceneEl;
+  }
+
+  function onSceneEnter(e) {
+    if (disposed) return;
+    if (isGardenEvent(e)) {
+      applySceneActive(true);
+    } else if (!sceneEl.classList.contains("is-active") && (sceneActive || exploring)) {
+      applySceneActive(false);
+    }
+  }
+
+  function onSceneExit(e) {
+    if (disposed) return;
+    if (isGardenExitEvent(e)) {
+      clearOrbitHintTimer();
+      hideToast();
+      clearTransientInput();
+      applySceneActive(false);
+    }
+  }
+
+  function onSceneReplay() {
+    if (disposed) return;
+    clearOrbitHintTimer();
+    hideToast();
+    setAutoWalk(false);
+    glide = null;
+    clearTransientInput();
+    if (exploring) setExploring(false);
+    applySceneActive(false);
+  }
+
+  function bindSceneEvents() {
+    if (sceneEventsBound || disposed) return;
+    sceneEventsBound = true;
+    addTrackedListener(sceneEventListeners, document, "scene:enter", onSceneEnter, false, false);
+    addTrackedListener(sceneEventListeners, document, "scene:exit", onSceneExit, false, false);
+    addTrackedListener(sceneEventListeners, document, "scene:replay", onSceneReplay, false, false);
   }
 
   function clearWishLanterns() {
@@ -2189,17 +2339,23 @@
     exploring = false;
     cancelAnimationFrame(rafId);
     rafId = 0;
-    clearTimeout(toastTimer);
+    clearOrbitHintTimer();
+    hideToast();
+    setAutoWalk(false);
+    glide = null;
+    clearTransientInput();
+    setInteractPrompt({ visible: false });
 
     if (sceneObserver) { sceneObserver.disconnect(); sceneObserver = null; }
     if (moodObserver) { moodObserver.disconnect(); moodObserver = null; }
 
-    if (keydownHandler) { window.removeEventListener("keydown", keydownHandler); keydownHandler = null; }
-    if (keyupHandler) { window.removeEventListener("keyup", keyupHandler); keyupHandler = null; }
-    if (blurHandler) { window.removeEventListener("blur", blurHandler); blurHandler = null; }
-    if (visibilityHandler) { document.removeEventListener("visibilitychange", visibilityHandler); visibilityHandler = null; }
-    if (pagehideHandler) { window.removeEventListener("pagehide", pagehideHandler); pagehideHandler = null; }
-    window.removeEventListener("resize", handleResize);
+    clearTrackedListeners(sceneEventListeners);
+    sceneEventsBound = false;
+    clearTrackedListeners(joystickListeners);
+    joystickBound = false;
+    clearTrackedListeners(inputListeners);
+    inputsBound = false;
+    clearTrackedListeners(contextListeners);
 
     clearWishLanterns();
 
@@ -2290,6 +2446,7 @@
     },
     setInteractionHandler: function (handler) {
       interactionHandler = handler;
+      lastNotifiedSceneActive = null;
       if (handler && typeof handler.init === "function" && initialized) {
         handler.init(window.Garden3D);
       }
@@ -2313,5 +2470,6 @@
 
   buildUI();
   watchObservers();
+  bindSceneEvents();
   syncSceneVisibility();
 })();
