@@ -219,6 +219,36 @@
     }
     return false;
   }
+  /* phone budget: modest resolution, stepped down further if frames stay slow */
+  var perfScale = 1, perfMs = 0, perfN = 0;
+  function pixelRatio() {
+    var d = window.devicePixelRatio || 1;
+    return isMobileDevice() ? Math.min(d, isLowEnd ? 0.9 : 1.15) * perfScale : Math.min(d, isLowEnd ? 1 : 1.75);
+  }
+  function watchFrameRate(ms) {
+    if (!isMobileDevice() || ms > 250) return;
+    perfMs += ms; perfN++;
+    if (perfMs < 2500) return;
+    if (perfMs / perfN > 28 && perfScale > 0.68) { perfScale -= 0.12; handleResize(); }
+    perfMs = 0; perfN = 0;
+  }
+  /* draw fewer plants; chosen by ground cell so stems and heads stay together */
+  function thinPlants() {
+    scene.traverse(function (o) {
+      if (!o.isInstancedMesh || o.count < 150) return;
+      var m = o.instanceMatrix.array, c = o.instanceColor && o.instanceColor.array, k = 0;
+      for (var i = 0; i < o.count; i++) {
+        var h = Math.sin(Math.round(m[i * 16 + 12] * 2.5) * 12.9898 + Math.round(m[i * 16 + 14] * 2.5) * 78.233) * 43758.5453;
+        if (h - Math.floor(h) > 0.55) continue;
+        m.copyWithin(k * 16, i * 16, i * 16 + 16);
+        if (c) c.copyWithin(k * 3, i * 3, i * 3 + 3);
+        k++;
+      }
+      o.count = k;
+      o.instanceMatrix.needsUpdate = true;
+      if (c) o.instanceColor.needsUpdate = true;
+    });
+  }
   function getActiveMoodKey() {
     var k =
       document.documentElement.getAttribute("data-v2-mood") ||
@@ -1235,12 +1265,12 @@
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = MOODS[moodTargetKey].exposure;
       isLowEnd = isLowEndDevice(renderer);
-      renderer.shadowMap.enabled = !isLowEnd;
+      renderer.shadowMap.enabled = !isLowEnd && !isMobile;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.localClippingEnabled = false;
       var w = stageEl.clientWidth || window.innerWidth;
       var h = Math.max(1, stageEl.clientHeight || window.innerHeight);
-      var dpr = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : (isMobile ? 1.45 : 1.75));
+      var dpr = pixelRatio();
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
 
@@ -1311,6 +1341,7 @@
 
       /* 4. Planar Mirror Reflection Render Target (graceful fallback if unavailable) */
       try {
+        if (isMobile) throw new Error("no mirror on phones");
         var mScale = isMobile ? 0.35 : 0.5;
         mirrorRT = track(new THREE.WebGLRenderTarget(
           Math.max(128, Math.floor(w * dpr * mScale)),
@@ -1379,8 +1410,9 @@
       wishGlowMat = track(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.42, 0.68) }));
 
       /* 6. Pure-WebGL HDR Selective Bloom + ACES + DSLR Split-Tone Post-Processor */
-      postProc = GS.createPostProcessor(renderer, Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)), isMobile);
+      postProc = isMobile ? null : GS.createPostProcessor(renderer, Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)), isMobile);
 
+      if (isMobile) thinPlants();
       bindInputs();
       stageEl.classList.add("g3d-ready");
       sceneEl.classList.add("g3d-active");
@@ -2132,6 +2164,7 @@
     }
     rafId = requestAnimationFrame(loop);
 
+    watchFrameRate(now - lastTime);
     var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
     lastTime = now;
     elapsed += dt;
@@ -2167,7 +2200,7 @@
     camera.aspect = w / h;
     camera.fov = w < 760 ? 60 : 54;
     camera.updateProjectionMatrix();
-    var dpr = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : (isMobile ? 1.45 : 1.75));
+    var dpr = pixelRatio();
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     if (fxData && fxData.fireflyUniforms) fxData.fireflyUniforms.uPixelRatio.value = dpr;
