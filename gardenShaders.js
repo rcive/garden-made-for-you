@@ -277,11 +277,7 @@
   function createTerrainMaterial(grassPBR, shared) {
     THREE = window.THREE;
     var mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: grassPBR.map,
-      normalMap: grassPBR.normalMap,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      roughnessMap: grassPBR.roughnessMap,
+      color: 0x45603e,
       roughness: 0.94,
       metalness: 0.02,
       envMapIntensity: 0.65
@@ -314,8 +310,8 @@
           "#include <color_fragment>\n" +
           "float gMac1 = g3dFbm(vG3dWPos.xz * 0.065);\n" +
           "float gMac2 = g3dFbm(vG3dWPos.xz * 0.19 + 4.3);\n" +
-          "vec3 gPatch = mix(vec3(0.76, 0.86, 0.72), vec3(1.16, 1.08, 0.86), gMac1);\n" +
-          "gPatch = mix(gPatch, vec3(0.68, 0.90, 0.68), smoothstep(0.55, 0.85, gMac2) * 0.45);\n" +
+          "vec3 gPatch = mix(vec3(0.92, 0.95, 0.91), vec3(1.07, 1.04, 0.96), gMac1);\n" +
+          "gPatch = mix(gPatch, vec3(0.90, 0.97, 0.90), smoothstep(0.55, 0.85, gMac2) * 0.45);\n" +
           "diffuseColor.rgb *= uGrassTint * gPatch * 1.15;\n" +
           "/* Natural pond shoreline damp sand & pebble transition */\n" +
           "float rP = length(vG3dWPos.xz);\n" +

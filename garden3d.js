@@ -235,7 +235,7 @@
   /* draw fewer plants; chosen by ground cell so stems and heads stay together */
   function thinPlants() {
     scene.traverse(function (o) {
-      if (!o.isInstancedMesh || o.count < 150) return;
+      if (!o.isInstancedMesh || o.userData.keep || o.count < 150) return;
       var m = o.instanceMatrix.array, c = o.instanceColor && o.instanceColor.array, k = 0;
       for (var i = 0; i < o.count; i++) {
         var h = Math.sin(Math.round(m[i * 16 + 12] * 2.5) * 12.9898 + Math.round(m[i * 16 + 14] * 2.5) * 78.233) * 43758.5453;
@@ -1395,7 +1395,7 @@
       gazeboData = GA.buildGazebo(ctx, fairyBulbMat);
       GA.buildArch(ctx, fairyBulbMat);
       GA.buildFlowerBeds(ctx);
-      GA.buildGrassAndMiddleLayer(ctx);
+      GA.buildDenseGarden(ctx);
       GA.buildTrees(ctx);
       GA.buildBenches(ctx);
       lanternData = GA.buildLanterns(ctx, lanternPts, lanternCoreMat, lanternHaloMat);

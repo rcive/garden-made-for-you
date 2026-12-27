@@ -307,11 +307,11 @@
 
     /* Organic Mounded Mulch Flower Beds + Cobblestone Edging Curbs */
     var soilMat = track(S.patchWetSurfaceMaterial(new THREE.MeshStandardMaterial({
-      color: 0x719a58,
-      map: T.grassPBR.map,
-      normalMap: T.grassPBR.normalMap,
+      color: 0xa48c7c,
+      map: T.soilPBR.map,
+      normalMap: T.soilPBR.normalMap,
       normalScale: new THREE.Vector2(1.2, 1.2),
-      roughnessMap: T.grassPBR.roughnessMap,
+      roughnessMap: T.soilPBR.roughnessMap,
       roughness: 0.96,
       metalness: 0.02
     }), shared, 0.82));
@@ -1078,9 +1078,6 @@
       }));
 
       var count = lane.id === "sunflower" ? (isMobile ? 90 : 150) : (isMobile ? 165 : 280);
-      var originalCount = count;
-      var extraCount = isMobile ? 330 : 650;
-      count += extraCount;
       var bInst = track(new THREE.InstancedMesh(bloomGeo, bloomMat, count));
       var sInst = track(new THREE.InstancedMesh(slGeo, stemMat, count));
       var extraInst = null;
@@ -1088,8 +1085,8 @@
       if (lane.id === "daisy") extraInst = track(new THREE.InstancedMesh(daisyCoreGeo, daisyCoreMat, count));
 
       var beds = lane.subBeds || [lane];
-      var perBed = Math.floor(originalCount / beds.length);
-      var rem = originalCount - perBed * beds.length;
+      var perBed = Math.floor(count / beds.length);
+      var rem = count - perBed * beds.length;
       for (var i = 0; i < count; i++) {
         var bedIdx = 0;
         var running = perBed + (0 < rem ? 1 : 0);
@@ -1105,36 +1102,6 @@
         var z = bed.zMin + 0.32 + rng() * d;
         var sc = (lane.id === "sunflower" ? 0.85 : 0.78) + rng() * 0.56;
         var moundY = getFlowerBedMoundY(x, z, bed);
-        if (i >= originalCount) {
-          // Fill open lawn with flowers while keeping the existing walkways clear.
-          var fb = LAYOUT.fence, placed = false;
-          for (var attempt = 0; attempt < 60 && !placed; attempt++) {
-            var xx = fb.xMin + 1 + rng() * (fb.xMax - fb.xMin - 2);
-            var zz = fb.zMin + 1 + rng() * (fb.zMax - fb.zMin - 2);
-            if (Math.hypot(xx - LAYOUT.pond.x, zz - LAYOUT.pond.z) < 14.2) continue;
-            if (Math.abs(xx) < 2.5 && zz > -23 && zz < 37.5) continue;
-            if (Math.abs(zz - 1) < 1.9 && Math.abs(xx) > 12 && Math.abs(xx) < 30.8) continue;
-            if (Math.hypot(xx - LAYOUT.gazebo.x, zz - LAYOUT.gazebo.z) < LAYOUT.gazebo.radius + 1) continue;
-            if (Math.abs(xx - LAYOUT.gazebo.x) < LAYOUT.gazebo.stepsHalfW + 0.7 && zz > LAYOUT.gazebo.stepsZEnd - 0.5 && zz < LAYOUT.gazebo.stepsZStart + 0.5) continue;
-            var blocked = false;
-            for (var li = 0; li < LAYOUT.lanes.length && !blocked; li++) {
-              var ln = LAYOUT.lanes[li], bs = ln.subBeds || [ln];
-              for (var bi = 0; bi < bs.length; bi++) {
-                var bb = bs[bi];
-                if (xx > bb.xMin - 0.6 && xx < bb.xMax + 0.6 && zz > bb.zMin - 0.6 && zz < bb.zMax + 0.6) { blocked = true; break; }
-              }
-            }
-            if (blocked) continue;
-            var trees = (LAYOUT.sakuraSpots || []).concat(LAYOUT.willowSpots || []);
-            for (var ti = 0; ti < trees.length; ti++) if (Math.hypot(xx-trees[ti][0], zz-trees[ti][1]) < 1.25) blocked = true;
-            var lamps = ctx.LANTERN_XZ || [];
-            for (var li2 = 0; li2 < lamps.length; li2++) if (Math.hypot(xx-lamps[li2][0], zz-lamps[li2][1]) < 0.8) blocked = true;
-            var benches = LAYOUT.benches || [];
-            for (var bj = 0; bj < benches.length; bj++) if (Math.hypot(xx-benches[bj].x, zz-benches[bj].z) < 1.5) blocked = true;
-            if (blocked) continue;
-            x = xx; z = zz; moundY = S.getTerrainY(x, z, LAYOUT) + 0.015; placed = true;
-          }
-        }
         dummy.position.set(x, moundY, z);
         var rotY = lane.id === "sunflower" ? -Math.PI * 0.25 + (rng() - 0.5) * 0.45 : rng() * Math.PI * 2;
         dummy.rotation.set((rng() - 0.5) * 0.16, rotY, (rng() - 0.5) * 0.16);
@@ -1158,225 +1125,6 @@
       scene.add(bInst, sInst);
       if (extraInst) { extraInst.instanceMatrix.needsUpdate = true; scene.add(extraInst); }
     });
-  }
-
-  /* ------------------------------------------------------------------------
-     6. Missing Middle Layer: Curved Multi-Blade Grass Tuft Field + Shrubs + Ferns
-     ------------------------------------------------------------------------ */
-  function buildGrassAndMiddleLayer(ctx) {
-    var scene = ctx.scene, T = ctx.T, S = ctx.S, shared = ctx.shared;
-    var LAYOUT = ctx.LAYOUT, track = ctx.track, isMobile = ctx.isMobile;
-    var getY = function (x, z) { return S.getTerrainY(x, z, LAYOUT); };
-    var rng = T.createRng(61509);
-
-    /* 7 arched ribbon blades per instanced tuft -> 15k–32k real grass blades! */
-    var blades = [];
-    for (var b = 0; b < 7; b++) {
-      var bg = new THREE.PlaneGeometry(0.055, 0.36 + rng() * 0.18, 1, 3);
-      bg.translate(0, 0.18, 0);
-      var bp = bg.attributes.position;
-      var bend = 0.08 + rng() * 0.14;
-      for (var v = 0; v < bp.count; v++) {
-        var t = Math.max(0, bp.getY(v) / 0.44);
-        bp.setX(v, bp.getX(v) * (1 - t * 0.88));
-        bp.setZ(v, t * t * bend);
-      }
-      bg.rotateY((b / 7) * Math.PI * 2 + rng() * 0.4);
-      bg.translate(Math.cos(b) * 0.08, 0, Math.sin(b) * 0.08);
-      bg.computeVertexNormals();
-      blades.push(bg);
-    }
-    var tuftGeo = track(mergeGeos(blades, true));
-    var tuftMat = track(S.patchBotanicalMaterial(new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: 0.72, metalness: 0.0, side: THREE.DoubleSide
-    }), shared, { swayAmp: 0.13, swayFreq: 1.72, sss: 0.46, heightNorm: 0.48 }));
-
-    var fb = ctx.FENCE_BOUNDS || LAYOUT.fence || { xMin: -ctx.FENCE_POS, xMax: ctx.FENCE_POS, zMin: -ctx.FENCE_POS, zMax: ctx.FENCE_POS };
-    var gSpanX = fb.xMax - fb.xMin - 1.9;
-    var gSpanZ = fb.zMax - fb.zMin - 1.9;
-    var pondR = Math.max(LAYOUT.pond.collideRadius, 13.7) + 0.25; // Pond + ringGravel outer r=13.7 + blade margin
-    var lanternList = ctx.LANTERN_XZ || [];
-    var sakuraList = LAYOUT.sakuraSpots || [];
-    var willowList = LAYOUT.willowSpots || [];
-    var benchList = LAYOUT.benches || [];
-    var gzCfg = LAYOUT.gazebo;
-    var archCfg = LAYOUT.arch;
-    var spCfg = LAYOUT.signpost;
-    var targetTufts = isMobile ? 2100 : 4400;
-    var pts = [];
-    var guard = 0;
-    while (pts.length < targetTufts && guard < targetTufts * 10) {
-      guard++;
-      var gx = fb.xMin + 0.95 + rng() * gSpanX;
-      var gz = fb.zMin + 0.95 + rng() * gSpanZ;
-      /* Exclude pond, shoreline boulders, and full ringGravel promenade (outer r=13.7) */
-      if (Math.hypot(gx - LAYOUT.pond.x, gz - LAYOUT.pond.z) < pondR) continue;
-      /* Exclude main south/north gravel paths and cross lanes */
-      if (Math.abs(gx) < 2.25 && gz > 9.4 && gz < 37.5) continue;
-      if (Math.abs(gx) < 2.25 && gz < -9.4 && gz > -22.6) continue;
-      if (Math.abs(gz - 1.0) < 1.62 && Math.abs(gx) > 12.2 && Math.abs(gx) < 30.8) continue;
-      /* Exclude gazebo plinth and entrance steps + cheek walls */
-      if (Math.hypot(gx - gzCfg.x, gz - gzCfg.z) < gzCfg.radius + 0.9) continue;
-      if (Math.abs(gx - gzCfg.x) < gzCfg.stepsHalfW + 0.55 && gz >= gzCfg.stepsZEnd - 0.35 && gz <= gzCfg.stepsZStart + 0.55) continue;
-      /* Exclude arch stone plinths */
-      if (Math.hypot(gx - (archCfg.x - archCfg.postHalfSpan), gz - archCfg.z) < 0.92) continue;
-      if (Math.hypot(gx - (archCfg.x + archCfg.postHalfSpan), gz - archCfg.z) < 0.92) continue;
-      /* Exclude signpost base */
-      if (spCfg && Math.hypot(gx - spCfg.x, gz - spCfg.z) < 0.72) continue;
-      /* Exclude Victorian lantern stone bases */
-      var blocked = false;
-      for (var lni = 0; lni < lanternList.length; lni++) {
-        if (Math.hypot(gx - lanternList[lni][0], gz - lanternList[lni][1]) < 0.68) { blocked = true; break; }
-      }
-      if (blocked) continue;
-      /* Exclude sakura & weeping willow tree trunks */
-      for (var ski = 0; ski < sakuraList.length; ski++) {
-        var sk = sakuraList[ski];
-        if (Math.hypot(gx - sk[0], gz - sk[1]) < Math.max(0.85, 0.95 * (sk[2] || 1))) { blocked = true; break; }
-      }
-      if (blocked) continue;
-      for (var wli = 0; wli < willowList.length; wli++) {
-        var wl = willowList[wli];
-        if (Math.hypot(gx - wl[0], gz - wl[1]) < 1.15) { blocked = true; break; }
-      }
-      if (blocked) continue;
-      /* Exclude rotated bench footprints */
-      for (var bci = 0; bci < benchList.length; bci++) {
-        var bn = benchList[bci];
-        var bdx = gx - bn.x, bdz = gz - bn.z;
-        var bCos = Math.cos(bn.rotY), bSin = Math.sin(bn.rotY);
-        var blx = bdx * bCos - bdz * bSin;
-        var blz = bdx * bSin + bdz * bCos;
-        if (Math.abs(blx) < 1.18 && Math.abs(blz) < 0.68) { blocked = true; break; }
-      }
-      if (blocked) continue;
-      /* Exclude flower beds AND cobblestone edging curbs (curbs reach ~0.54m beyond bed edge) */
-      for (var li = 0; li < LAYOUT.lanes.length; li++) {
-        var l = LAYOUT.lanes[li];
-        var sub = l.subBeds || [l];
-        for (var bi = 0; bi < sub.length; bi++) {
-          var sb = sub[bi];
-          if (gx > sb.xMin - 0.62 && gx < sb.xMax + 0.62 && gz > sb.zMin - 0.62 && gz < sb.zMax + 0.62) { blocked = true; break; }
-        }
-        if (blocked) break;
-      }
-      if (blocked) continue;
-      pts.push({ x: gx, z: gz });
-    }
-
-    var tuftInst = track(new THREE.InstancedMesh(tuftGeo, tuftMat, pts.length));
-    tuftInst.receiveShadow = true;
-    var dummy = new THREE.Object3D(), cTmp = new THREE.Color();
-    for (var gi = 0; gi < pts.length; gi++) {
-      var pt = pts[gi];
-      dummy.position.set(pt.x, getY(pt.x, pt.z) - 0.02, pt.z);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      var sc = 0.72 + rng() * 0.95;
-      dummy.scale.set(sc, sc * (0.75 + rng() * 0.6), sc);
-      dummy.updateMatrix();
-      tuftInst.setMatrixAt(gi, dummy.matrix);
-      cTmp.setRGB(0.24 + rng() * 0.12, 0.44 + rng() * 0.20, 0.18 + rng() * 0.10);
-      tuftInst.setColorAt(gi, cTmp);
-    }
-    tuftInst.instanceMatrix.needsUpdate = true;
-    if (tuftInst.instanceColor) tuftInst.instanceColor.needsUpdate = true;
-    /* Grass blades intentionally hidden: keep a low green ground cover. */
-
-    /* Boxwood & Blooming Hydrangea Shrubs framing beds & corners */
-    function makeShrubCardCluster(tex, nCards, radius, hScale) {
-      var cards = [];
-      for (var i = 0; i < nCards; i++) {
-        var cg = new THREE.PlaneGeometry(radius * 1.45, radius * 1.25 * hScale);
-        cg.rotateY((i / nCards) * Math.PI + rng() * 0.4);
-        cg.rotateX((rng() - 0.5) * 0.42);
-        cg.translate((rng() - 0.5) * radius * 0.45, radius * 0.46 * hScale, (rng() - 0.5) * radius * 0.45);
-        cards.push(cg);
-      }
-      return track(mergeGeos(cards, true));
-    }
-
-    var boxGeo = makeShrubCardCluster(T.leafBoxwood, 5, 0.95, 0.95);
-    var boxMat = track(S.patchBotanicalMaterial(new THREE.MeshStandardMaterial({
-      color: 0xffffff, map: T.leafBoxwood, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72
-    }), shared, { swayAmp: 0.055, swayFreq: 1.35, sss: 0.36, heightNorm: 1.1 }));
-
-    var hydGeo = makeShrubCardCluster(T.leafHydrangea, 5, 0.85, 0.92);
-    var hydMat = track(S.patchBotanicalMaterial(new THREE.MeshStandardMaterial({
-      color: 0xffffff, map: T.leafHydrangea, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.60
-    }), shared, { swayAmp: 0.06, swayFreq: 1.4, sss: 0.52, glowBoost: 0.20, heightNorm: 1.0 }));
-
-    var shrubPts = [
-      [-6.5, 31.8], [7.0, 34.2], [-13.2, 32.0], [13.2, 32.0],
-      [-24.2, 24.5], [24.2, 24.5], [-24.5, 16.5], [24.5, 16.5],
-      [-29.8, 7.5], [29.8, 7.5], [-29.8, -5.5], [29.8, -5.5],
-      [-26.2, -16.0], [26.2, -16.0], [-25.5, -25.2], [25.5, -25.2],
-      [-7.4, -27.5], [7.4, -27.5], [-8.8, -22.2], [8.8, -22.2],
-      [-15.2, 28.0], [15.2, 28.0], [-18.4, -30.5], [18.4, -30.5],
-      [-6.2, 16.2], [6.2, 16.2], [-18.2, -8.2], [18.2, -8.2]
-    ];
-    var bInst = track(new THREE.InstancedMesh(boxGeo, boxMat, shrubPts.length));
-    var hInst = track(new THREE.InstancedMesh(hydGeo, hydMat, shrubPts.length));
-    bInst.castShadow = !isMobile; bInst.receiveShadow = true;
-    for (var sbi = 0; sbi < shrubPts.length; sbi++) {
-      var sx = shrubPts[sbi][0], sz = shrubPts[sbi][1];
-      dummy.position.set(sx, getY(sx, sz), sz);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.setScalar(0.85 + rng() * 0.55);
-      dummy.updateMatrix();
-      bInst.setMatrixAt(sbi, dummy.matrix);
-      dummy.position.set(sx + (rng() - 0.5) * 0.7, getY(sx, sz) + 0.05, sz + (rng() - 0.5) * 0.7);
-      dummy.scale.setScalar(0.62 + rng() * 0.42);
-      dummy.updateMatrix();
-      hInst.setMatrixAt(sbi, dummy.matrix);
-    }
-    bInst.instanceMatrix.needsUpdate = true; hInst.instanceMatrix.needsUpdate = true;
-    scene.add(bInst, hInst);
-
-    /* Arched Pondside Ferns */
-    var fernCards = [];
-    for (var f = 0; f < 6; f++) {
-      var fg = new THREE.PlaneGeometry(0.46, 0.96, 1, 4);
-      fg.translate(0, 0.48, 0);
-      var fp = fg.attributes.position;
-      for (var fv = 0; fv < fp.count; fv++) {
-        var ft = Math.max(0, fp.getY(fv) / 0.96);
-        fp.setZ(fv, ft * ft * 0.48);
-        fp.setY(fv, fp.getY(fv) * (1 - ft * 0.24));
-      }
-      fg.rotateY((f / 6) * Math.PI * 2);
-      fg.computeVertexNormals();
-      fernCards.push(fg);
-    }
-    var fernGeo = track(mergeGeos(fernCards, true));
-    var fernMat = track(S.patchBotanicalMaterial(new THREE.MeshStandardMaterial({
-      color: 0xffffff, map: T.fernFrond, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.62
-    }), shared, { swayAmp: 0.09, swayFreq: 1.48, sss: 0.52, heightNorm: 0.85 }));
-
-    var fernN = isMobile ? 24 : 38;
-    var fernHalfN = Math.floor(fernN / 2);
-    var fernGap = 0.36; // Keeps south entrance (+Z) and north gazebo (-Z) paths wide open
-    var fernArcSpan = Math.PI - fernGap * 2;
-    var fernInst = track(new THREE.InstancedMesh(fernGeo, fernMat, fernN));
-    for (var fi = 0; fi < fernN; fi++) {
-      var isWest = fi >= fernHalfN;
-      var arcIdx = isWest ? (fi - fernHalfN) : fi;
-      var arcCnt = isWest ? (fernN - fernHalfN) : fernHalfN;
-      var arcStart = isWest ? (Math.PI * 0.5 + fernGap) : (-Math.PI * 0.5 + fernGap);
-      var tArc = (arcIdx + 0.5) / arcCnt;
-      var fa = arcStart + tArc * fernArcSpan + (rng() - 0.5) * 0.14;
-      fa = Math.max(arcStart + 0.02, Math.min(arcStart + fernArcSpan - 0.02, fa));
-      /* Tuck ferns along rocky shoreline inside gravel promenade (inner edge r=9.65) */
-      var fr = LAYOUT.pond.waterRadius + 0.25 + rng() * 0.35;
-      var fx = LAYOUT.pond.x + Math.cos(fa) * fr;
-      var fz = LAYOUT.pond.z + Math.sin(fa) * fr;
-      dummy.position.set(fx, getY(fx, fz) - 0.02, fz);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.setScalar(0.58 + rng() * 0.34);
-      dummy.updateMatrix();
-      fernInst.setMatrixAt(fi, dummy.matrix);
-    }
-    fernInst.instanceMatrix.needsUpdate = true;
-    scene.add(fernInst);
   }
 
   /* ------------------------------------------------------------------------
@@ -1963,7 +1711,6 @@
     buildGazebo: buildGazebo,
     buildArch: buildArch,
     buildFlowerBeds: buildFlowerBeds,
-    buildGrassAndMiddleLayer: buildGrassAndMiddleLayer,
     buildTrees: buildTrees,
     buildBenches: buildBenches,
     buildLanterns: buildLanterns,
