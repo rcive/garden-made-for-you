@@ -307,11 +307,11 @@
 
     /* Organic Mounded Mulch Flower Beds + Cobblestone Edging Curbs */
     var soilMat = track(S.patchWetSurfaceMaterial(new THREE.MeshStandardMaterial({
-      color: 0xa48c7c,
-      map: T.soilPBR.map,
-      normalMap: T.soilPBR.normalMap,
+      color: 0x719a58,
+      map: T.grassPBR.map,
+      normalMap: T.grassPBR.normalMap,
       normalScale: new THREE.Vector2(1.2, 1.2),
-      roughnessMap: T.soilPBR.roughnessMap,
+      roughnessMap: T.grassPBR.roughnessMap,
       roughness: 0.96,
       metalness: 0.02
     }), shared, 0.82));
@@ -1078,6 +1078,9 @@
       }));
 
       var count = lane.id === "sunflower" ? (isMobile ? 90 : 150) : (isMobile ? 165 : 280);
+      var originalCount = count;
+      var extraCount = isMobile ? 330 : 650;
+      count += extraCount;
       var bInst = track(new THREE.InstancedMesh(bloomGeo, bloomMat, count));
       var sInst = track(new THREE.InstancedMesh(slGeo, stemMat, count));
       var extraInst = null;
@@ -1085,8 +1088,8 @@
       if (lane.id === "daisy") extraInst = track(new THREE.InstancedMesh(daisyCoreGeo, daisyCoreMat, count));
 
       var beds = lane.subBeds || [lane];
-      var perBed = Math.floor(count / beds.length);
-      var rem = count - perBed * beds.length;
+      var perBed = Math.floor(originalCount / beds.length);
+      var rem = originalCount - perBed * beds.length;
       for (var i = 0; i < count; i++) {
         var bedIdx = 0;
         var running = perBed + (0 < rem ? 1 : 0);
@@ -1102,6 +1105,36 @@
         var z = bed.zMin + 0.32 + rng() * d;
         var sc = (lane.id === "sunflower" ? 0.85 : 0.78) + rng() * 0.56;
         var moundY = getFlowerBedMoundY(x, z, bed);
+        if (i >= originalCount) {
+          // Fill open lawn with flowers while keeping the existing walkways clear.
+          var fb = LAYOUT.fence, placed = false;
+          for (var attempt = 0; attempt < 60 && !placed; attempt++) {
+            var xx = fb.xMin + 1 + rng() * (fb.xMax - fb.xMin - 2);
+            var zz = fb.zMin + 1 + rng() * (fb.zMax - fb.zMin - 2);
+            if (Math.hypot(xx - LAYOUT.pond.x, zz - LAYOUT.pond.z) < 14.2) continue;
+            if (Math.abs(xx) < 2.5 && zz > -23 && zz < 37.5) continue;
+            if (Math.abs(zz - 1) < 1.9 && Math.abs(xx) > 12 && Math.abs(xx) < 30.8) continue;
+            if (Math.hypot(xx - LAYOUT.gazebo.x, zz - LAYOUT.gazebo.z) < LAYOUT.gazebo.radius + 1) continue;
+            if (Math.abs(xx - LAYOUT.gazebo.x) < LAYOUT.gazebo.stepsHalfW + 0.7 && zz > LAYOUT.gazebo.stepsZEnd - 0.5 && zz < LAYOUT.gazebo.stepsZStart + 0.5) continue;
+            var blocked = false;
+            for (var li = 0; li < LAYOUT.lanes.length && !blocked; li++) {
+              var ln = LAYOUT.lanes[li], bs = ln.subBeds || [ln];
+              for (var bi = 0; bi < bs.length; bi++) {
+                var bb = bs[bi];
+                if (xx > bb.xMin - 0.6 && xx < bb.xMax + 0.6 && zz > bb.zMin - 0.6 && zz < bb.zMax + 0.6) { blocked = true; break; }
+              }
+            }
+            if (blocked) continue;
+            var trees = (LAYOUT.sakuraSpots || []).concat(LAYOUT.willowSpots || []);
+            for (var ti = 0; ti < trees.length; ti++) if (Math.hypot(xx-trees[ti][0], zz-trees[ti][1]) < 1.25) blocked = true;
+            var lamps = ctx.LANTERN_XZ || [];
+            for (var li2 = 0; li2 < lamps.length; li2++) if (Math.hypot(xx-lamps[li2][0], zz-lamps[li2][1]) < 0.8) blocked = true;
+            var benches = LAYOUT.benches || [];
+            for (var bj = 0; bj < benches.length; bj++) if (Math.hypot(xx-benches[bj].x, zz-benches[bj].z) < 1.5) blocked = true;
+            if (blocked) continue;
+            x = xx; z = zz; moundY = S.getTerrainY(x, z, LAYOUT) + 0.015; placed = true;
+          }
+        }
         dummy.position.set(x, moundY, z);
         var rotY = lane.id === "sunflower" ? -Math.PI * 0.25 + (rng() - 0.5) * 0.45 : rng() * Math.PI * 2;
         dummy.rotation.set((rng() - 0.5) * 0.16, rotY, (rng() - 0.5) * 0.16);
@@ -1247,7 +1280,7 @@
     }
     tuftInst.instanceMatrix.needsUpdate = true;
     if (tuftInst.instanceColor) tuftInst.instanceColor.needsUpdate = true;
-    scene.add(tuftInst);
+    /* Grass blades intentionally hidden: keep a low green ground cover. */
 
     /* Boxwood & Blooming Hydrangea Shrubs framing beds & corners */
     function makeShrubCardCluster(tex, nCards, radius, hScale) {
