@@ -66,17 +66,10 @@
     }
 
     let fallbackTimer = 0;
-    /* Change the class only when needed: classList.add/remove re-writes the
-       attribute even if nothing changes, which re-fires the observer forever. */
-    const setForced = (on) => {
-      if (scene2.classList.contains("gf-force-visible") !== on) {
-        scene2.classList.toggle("gf-force-visible", on);
-      }
-    };
     const syncSceneState = () => {
       clearTimeout(fallbackTimer);
       if (is3DActive(scene2, stage)) {
-        setForced(false);
+        scene2.classList.remove("gf-force-visible");
         return;
       }
 
@@ -84,11 +77,11 @@
       if (scene2.classList.contains("is-active")) {
         fallbackTimer = setTimeout(() => {
           if (!is3DActive(scene2, stage)) {
-            setForced(true);
+            scene2.classList.add("gf-force-visible");
           }
         }, 1200);
       } else {
-        setForced(false);
+        scene2.classList.remove("gf-force-visible");
       }
     };
 
