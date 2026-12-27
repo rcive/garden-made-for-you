@@ -66,10 +66,9 @@
     }
 
     let fallbackTimer = 0;
-    // classList.add/remove fires the MutationObserver below even when nothing
-    // changes, so only touch the class if its state really has to change.
-    // Without this check the observer re-triggers itself and freezes the page.
-    const setForceVisible = (on) => {
+    /* Change the class only when needed: classList.add/remove re-writes the
+       attribute even if nothing changes, which re-fires the observer forever. */
+    const setForced = (on) => {
       if (scene2.classList.contains("gf-force-visible") !== on) {
         scene2.classList.toggle("gf-force-visible", on);
       }
@@ -77,7 +76,7 @@
     const syncSceneState = () => {
       clearTimeout(fallbackTimer);
       if (is3DActive(scene2, stage)) {
-        setForceVisible(false);
+        setForced(false);
         return;
       }
 
@@ -85,11 +84,11 @@
       if (scene2.classList.contains("is-active")) {
         fallbackTimer = setTimeout(() => {
           if (!is3DActive(scene2, stage)) {
-            setForceVisible(true);
+            setForced(true);
           }
         }, 1200);
       } else {
-        setForceVisible(false);
+        setForced(false);
       }
     };
 

@@ -67,7 +67,7 @@
     for (var i = 0; i < pos.count; i++) {
       var x = pos.getX(i);
       var y = pos.getY(i);
-      var t = y / Math.max(0.0001, length);
+      var t = Math.max(0, y / Math.max(0.0001, length));
       var nx = x / Math.max(0.0001, width * 0.5);
       var profile = Math.sin(Math.pow(t, 0.72) * Math.PI);
       if (t > 0.85) profile = Math.max(0.12, profile);
